@@ -67,7 +67,9 @@ export async function buildServer(opts: BuildOptions = {}): Promise<FastifyInsta
   const config = opts.config ?? loadConfig();
   const db = opts.db ?? prisma;
 
-  const app = Fastify({ logger: false });
+  // Con el proxy contado, `req.ip` es la IP real del usuario y el límite de
+  // peticiones va por persona, no compartido por toda la hacienda.
+  const app = Fastify({ logger: false, trustProxy: config.TRUST_PROXY_HOPS > 0 ? config.TRUST_PROXY_HOPS : false });
   app.decorate('config', config);
   app.decorate('prisma', db);
   app.decorate('mailer', opts.mailer !== undefined ? opts.mailer : crearMailer(config));
@@ -77,7 +79,7 @@ export async function buildServer(opts: BuildOptions = {}): Promise<FastifyInsta
   await app.register(helmet, { contentSecurityPolicy: false });
   await app.register(cors, { origin: [config.PUBLIC_WEB_URL], credentials: true });
   await app.register(cookie);
-  await app.register(rateLimit, { max: 200, timeWindow: '1 minute' });
+  await app.register(rateLimit, { max: config.RATE_LIMIT_POR_MINUTO, timeWindow: '1 minute' });
   await app.register(multipart, { limits: { fileSize: 8 * 1024 * 1024 } });
 
   // El orden importa: primero se abre el contexto de la petición, luego la

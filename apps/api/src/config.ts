@@ -28,6 +28,15 @@ const envSchema = z.object({
   // el SAT exige conservar de la contabilidad; esta bitácora acompaña a los
   // movimientos de dinero que sustentan esos comprobantes.
   AUDITORIA_RETENCION_DIAS: z.coerce.number().int().positive().default(1825),
+  // Cuántos proxies hay delante de la API (8-dic-2026). En EasyPanel es uno, el
+  // Traefik: sin esto la API veía a TODOS los usuarios con la IP del proxy y el
+  // límite de peticiones se repartía entre toda la hacienda (a quien le tocaba
+  // agotarlo le parecía que "el servidor bloqueaba su internet"). Con 1, la IP
+  // es la que Traefik pone al final de X-Forwarded-For. 0 = sin proxy.
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(1),
+  // Peticiones por minuto por IP antes de contestar 429. Cada pantalla hace
+  // varias peticiones; 600 deja holgura al uso normal y sigue frenando abusos.
+  RATE_LIMIT_POR_MINUTO: z.coerce.number().int().positive().default(600),
   // Llave del API de solo lectura para el BI. Si no está, el módulo /api/bi
   // NO se registra y sus rutas responden 404: no hay modo "abierto" por descuido.
   //
