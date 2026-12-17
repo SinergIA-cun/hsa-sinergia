@@ -68,8 +68,8 @@ export function FacturacionPage() {
   async function facturarUno(id: string): Promise<boolean> {
     ponerEstado(id, { tipo: 'enCurso' });
     try {
-      const r = await api.post<{ uuid: string }>(`/api/facturacion/pagos/${id}/facturar`);
-      ponerEstado(id, { tipo: 'ok', uuid: r.uuid });
+      const r = await api.post<{ uuid: string; facturaNumero?: string | null }>(`/api/facturacion/pagos/${id}/facturar`);
+      ponerEstado(id, { tipo: 'ok', uuid: r.uuid, numero: r.facturaNumero ?? null });
       return true;
     } catch (e) {
       ponerEstado(id, { tipo: 'error', mensaje: apiErrorMessage(e, 'No se pudo facturar.') });

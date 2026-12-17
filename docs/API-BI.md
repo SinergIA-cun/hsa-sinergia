@@ -326,11 +326,21 @@ Real, de `GET /api/bi/pagos?desde=2026-08-01&hasta=2026-08-31`:
             "facturable": true,
             "motivoFactura": null,
             "facturadoAt": null,
-            "facturaUuid": null
+            "facturaUuid": null,
+            "facturaNumero": null,
+            "facturaCancelada": null
         }
     ]
 }
 ```
+
+**Número de factura (desde el 17-dic-2026).** `facturaNumero` es la serie y el folio de la
+factura del pago, como `"A-123"` (o solo `"123"` si no tiene serie): es lo que va en la columna
+FACTURA. `facturaCancelada` es `true` si el PAC dice que se canceló (mostrarla como cancelada,
+no como vigente). Los dos vienen `null` mientras no se conoce la factura: pago sin facturar,
+sellado a mano sin su UUID, o una factura que la revisión del PAC todavía no trae. Las que timbra
+la app traen el número al momento. Se calculan al leer: no generan un cambio en `/cambios`, así
+que conviene volver a leer el pago (o el mes en `/facturacion/pagos`) para ver el número.
 
 `facturable: false` viene siempre acompañado de `motivoFactura` con el texto exacto que ve la
 persona en la app: `"El pago está anulado."`, `"Ya se facturó este pago."` o
@@ -739,14 +749,18 @@ Reglas (Fernando, 16 y 30-oct-2026):
         "formas": [{ "forma": "efectivo", "monto": 5000 }, { "forma": "transferencia", "monto": 15000 }],
         "receptor": { "tipo": "cliente", "rfc": "EKU9003173C9", "nombre": "ESCUELA KEMPER URGATE" },
         "pidioFactura": true, "faltantes": [],
-        "facturaUuid": null, "facturadoAt": null, "motivo": null
+        "facturaUuid": null, "facturaNumero": null, "facturaCancelada": null,
+        "facturadoAt": null, "motivo": null
       }
     ]
   },
-  "facturados": { "cantidad": 3, "pagos": [ "… mismas columnas, con facturaUuid y facturadoAt …" ] },
+  "facturados": { "cantidad": 3, "pagos": [ "… mismas columnas, con facturaUuid, facturaNumero y facturadoAt …" ] },
   "noSeFacturan": [ "… mismas columnas, con motivo …" ]
 }
 ```
+
+`facturaNumero` (`"A-123"`) y `facturaCancelada`: como en `/pagos` (desde el 17-dic-2026);
+`null` hasta que se conoce la factura.
 
 ### `GET /api/bi/facturacion/facturas` — las facturas tal como las tiene el PAC (desde el 26-nov-2026)
 
@@ -809,7 +823,8 @@ Responde cuando termina (puede tardar unos segundos por factura):
   "fallidos": 1,
   "resultados": [
     { "pagoId": "cm…", "ok": true, "folioTexto": "I-5501", "uuid": "…", "monto": 15000,
-      "receptor": { "tipo": "cliente", "rfc": "…", "nombre": "…" }, "correo": "enviado" },
+      "receptor": { "tipo": "cliente", "rfc": "…", "nombre": "…" }, "correo": "enviado",
+      "facturaNumero": "A-12", "facturaCancelada": false },
     { "pagoId": "cm…", "ok": false, "error": "Pago en efectivo: no se factura." }
   ]
 }
@@ -818,7 +833,9 @@ Responde cuando termina (puede tardar unos segundos por factura):
 `correo`: `enviado`, `sinCorreo` (público en general o el cliente no tiene correo), `sinSmtp`, o
 `error: …` (la factura sí quedó hecha). Un pago que falla no detiene a los demás. Cada factura
 queda en la bitácora del evento ("… desde el BI") y sale en `/cambios` como `factura`; el pago
-trae `facturadoAt` y su `facturaUuid`. **No existe** la factura automática a fin de mes: se
+trae `facturadoAt` y su `facturaUuid`. `facturaNumero` (desde el 17-dic-2026) es la serie y el
+folio que puso el PAC, leídos del XML timbrado; si no se pudieron leer viene `null` y aparece en
+`/pagos` y `/facturacion/pagos` después de la siguiente revisión del PAC. **No existe** la factura automática a fin de mes: se
 factura cuando alguien lo pide.
 
 ### `GET /api/bi/apartados`

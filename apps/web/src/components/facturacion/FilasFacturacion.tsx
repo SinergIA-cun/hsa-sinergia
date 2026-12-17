@@ -32,13 +32,19 @@ export interface FilaPago {
   pidioFactura: boolean;
   faltantes: string[];
   facturaUuid: string | null;
+  /** "A-123", del espejo del PAC (17-dic-2026). `null` mientras no se conoce. */
+  facturaNumero?: string | null;
+  facturaCancelada?: boolean | null;
   facturadoAt: string | null;
   motivo: string | null;
   pac?: VistaPac | null;
 }
 
 /** Estado de un pago mientras se factura desde esta pantalla. */
-export type EstadoEnvio = { tipo: 'enCurso' } | { tipo: 'ok'; uuid: string } | { tipo: 'error'; mensaje: string };
+export type EstadoEnvio =
+  | { tipo: 'enCurso' }
+  | { tipo: 'ok'; uuid: string; numero?: string | null }
+  | { tipo: 'error'; mensaje: string };
 
 const DESTINO: Record<string, string> = { evento: 'Renta', cargos: 'Cuenta del evento', banquete: 'Banquete' };
 
@@ -91,7 +97,9 @@ function AQuien({ p }: { p: FilaPago }) {
 
 /** Un pago ya facturado, con lo que dice el PAC. */
 export function FilaFacturado({ p }: { p: FilaPago }) {
-  const cancelada = p.pac?.cancelada;
+  const cancelada = p.facturaCancelada ?? p.pac?.cancelada;
+  // El mismo número que en el cotizador y el BI; sin folio no se pinta solo la serie.
+  const numero = p.facturaNumero ?? null;
   return (
     <li className="grid gap-3 py-4 sm:grid-cols-[6.5rem_minmax(0,1.5fr)_minmax(0,1fr)_8rem_auto] sm:items-center">
       <p className="text-xs tabular-nums text-charcoal-soft">{formatEventDate(p.fecha)}</p>
@@ -107,11 +115,11 @@ export function FilaFacturado({ p }: { p: FilaPago }) {
         <p className="mt-0.5 flex items-center gap-1 text-[0.7rem]">
           {cancelada ? (
             <span className="inline-flex items-center gap-1 font-semibold text-wine">
-              <XCircle size={12} /> Cancelada en el PAC
+              <XCircle size={12} /> {numero ? `Factura ${numero} · ` : ''}Cancelada en el PAC
             </span>
           ) : p.pac ? (
             <span className="inline-flex items-center gap-1 text-emerald-700">
-              <CheckCircle2 size={12} /> {p.pac.serieFolio ? `${p.pac.serieFolio} · ` : ''}vigente
+              <CheckCircle2 size={12} /> {numero ? `Factura ${numero} · ` : ''}vigente
             </span>
           ) : (
             <span className="text-charcoal-soft">Sellada a mano; aún no la vemos en el PAC</span>
@@ -166,7 +174,7 @@ export function FilaPendiente({
         )}
         {estado?.tipo === 'ok' && (
           <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700">
-            <CheckCircle2 size={14} /> Facturado
+            <CheckCircle2 size={14} /> {estado.numero ? `Factura ${estado.numero}` : 'Facturado'}
           </span>
         )}
         {(!estado || estado.tipo === 'error') && (

@@ -437,6 +437,10 @@ export interface Payment {
   facturadoAt?: string | null;
   /** Folio fiscal del CFDI, si se capturó al sellar el pago. */
   facturaUuid?: string | null;
+  /** "A-123": serie y folio de la factura, del espejo del PAC. `null` mientras no se conoce. */
+  facturaNumero?: string | null;
+  /** El PAC dice que se canceló. `null` mientras no se conoce. */
+  facturaCancelada?: boolean | null;
   desbloqueoAt?: string | null;
 }
 

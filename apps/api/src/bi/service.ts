@@ -16,6 +16,7 @@ import {
   type QuoteLine,
 } from '@hsa/shared';
 import { loadEstadoCuentaBulk, rentaBasePorEspacio } from '../quotes/service.js';
+import { camposDeFactura, numerosDeFactura } from '../facturacion/numeros.js';
 
 /** Rango de fechas y paginación comunes a todos los endpoints del BI. */
 export interface RangoBI {
@@ -379,6 +380,8 @@ export async function biPagos(db: PrismaClient, r: RangoBI) {
     take: r.limit,
     ...(r.cursor ? { skip: 1, cursor: { id: r.cursor } } : {}),
   });
+  // El número de factura de cada pago, del espejo del PAC (17-dic-2026).
+  const numeros = await numerosDeFactura(db, pagos.map((p) => p.facturaUuid));
   return pagos.map((p) => {
     const est = estadoFacturaPago(
       { fecha: p.fecha, facturadoAt: p.facturadoAt, desbloqueoAt: p.desbloqueoAt, anuladoAt: p.anuladoAt },
@@ -418,6 +421,8 @@ export async function biPagos(db: PrismaClient, r: RangoBI) {
       motivoFactura: est.motivo,
       facturadoAt: p.facturadoAt?.toISOString() ?? null,
       facturaUuid: p.facturaUuid,
+      // "A-123" y si el PAC la canceló. `null` hasta que se conoce (17-dic-2026).
+      ...camposDeFactura(numeros, p.facturaUuid),
     };
   });
 }

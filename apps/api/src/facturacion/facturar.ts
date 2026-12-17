@@ -9,8 +9,10 @@ import {
   informacionGlobalDiaria,
   partesDePago,
   partesFacturables,
+  numeroDeFactura,
   receptorPublicoGeneral,
   requisitosFactura,
+  serieFolioDeXml,
   type EmisorCfdi,
   type ReceptorCfdi,
 } from '@hsa/shared';
@@ -19,6 +21,7 @@ import { QuoteError, ownershipWhere, type Actor } from '../quotes/service.js';
 import { logActivity } from '../quotes/activityLog.js';
 import type { Mailer } from '../correos/mailer.js';
 import { registrarFacturaDeLaApp } from './sincronizar.js';
+import { camposDeFactura, numerosDeFactura } from './numeros.js';
 
 /*
  * Facturar pagos con el PAC (Facturador.com). Reglas (Fernando, 16 y 30-oct-2026):
@@ -198,6 +201,10 @@ export interface ResultadoFactura {
   receptor: AnalisisFactura['receptor'];
   /** `enviado`, `sinCorreo` (público en general o sin dirección), `sinSmtp`, o el error. */
   correo: string;
+  /** "A-123", leído del XML timbrado (17-dic-2026). `null` si no se pudo leer: la revisión del PAC lo completa. */
+  facturaNumero: string | null;
+  /** Recién timbrada no está cancelada. */
+  facturaCancelada: boolean;
 }
 
 export interface OpcionesFactura {
@@ -257,27 +264,39 @@ export async function facturarPago(db: PrismaClient, paymentId: string, o: Opcio
     }
 
     await db.payment.update({ where: { id: p.id }, data: { facturadoAt: ahora, facturaUuid: r.uuid, desbloqueoAt: null } });
+    // El número (serie y folio) lo pone el PAC y no viene en la respuesta de
+    // timbrar: se lee del XML (17-dic-2026). Si falla, la factura ya existe; el
+    // número queda vacío hasta la siguiente revisión del PAC. El XML se reusa
+    // para el correo.
+    const xml = await ctx.pac.xml(r.uuid).catch((e) => {
+      console.error('Facturar: no se pudo leer el XML timbrado para el número de factura.', e);
+      return null;
+    });
+    const delXml = xml ? serieFolioDeXml(xml) : { serie: null, folio: null };
+    const serie = delXml.serie ?? ctx.serie.nombre;
     // Al momento en el espejo del PAC: el BI y el panel la ven sin esperar la revisión.
     // Si esto falla la factura ya existe; la siguiente revisión la trae igual.
     await registrarFacturaDeLaApp(db, {
       uuid: r.uuid,
       fecha: ahora,
       total: a.monto,
-      serie: ctx.serie.nombre,
+      serie,
+      folio: delXml.folio,
       receptorRfc: a.receptor.rfc,
       receptorNombre: a.receptor.nombre,
     }).catch((e) => console.error('Facturas del PAC: no se pudo registrar la factura de la app.', e));
+    const facturaNumero = numeroDeFactura(serie, delXml.folio);
     const aQuien = a.receptor.tipo === 'cliente' ? `${a.receptor.nombre} (${a.receptor.rfc})` : 'público en general';
     await logActivity(db, {
       quoteId: p.quoteId,
       tipo: 'factura',
-      descripcion: `Pago ${folioTexto} facturado con el PAC a ${aQuien} por $${a.monto} (UUID ${r.uuid})${o.origen === 'BI' ? ' desde el BI' : ''}`,
-      meta: { paymentId: p.id, folio: p.folio, facturaUuid: r.uuid, monto: a.monto, receptor: a.receptor, origen: o.origen },
+      descripcion: `Pago ${folioTexto} facturado con el PAC a ${aQuien} por $${a.monto}${facturaNumero ? `, factura ${facturaNumero}` : ''} (UUID ${r.uuid})${o.origen === 'BI' ? ' desde el BI' : ''}`,
+      meta: { paymentId: p.id, folio: p.folio, facturaUuid: r.uuid, facturaNumero, monto: a.monto, receptor: a.receptor, origen: o.origen },
       actorId: o.actorId,
     });
 
-    const correo = await mandarFactura(ctx, o.mailer, p, r.uuid, a, folioTexto, evento);
-    return { pagoId: p.id, folioTexto, uuid: r.uuid, monto: a.monto, receptor: a.receptor, correo };
+    const correo = await mandarFactura(ctx, o.mailer, p, r.uuid, a, folioTexto, evento, xml);
+    return { pagoId: p.id, folioTexto, uuid: r.uuid, monto: a.monto, receptor: a.receptor, correo, facturaNumero, facturaCancelada: false };
   } finally {
     enCurso.delete(paymentId);
   }
@@ -292,12 +311,14 @@ async function mandarFactura(
   a: AnalisisFactura,
   folioTexto: string,
   evento: string,
+  /** El XML ya leído al timbrar; si no se pudo, se vuelve a pedir. */
+  xmlLeido: string | null,
 ): Promise<string> {
   const para = p.quote.client?.correoFacturacion?.trim() || p.quote.client?.correo?.trim();
   if (a.receptor.tipo !== 'cliente' || !para) return 'sinCorreo';
   if (!mailer) return 'sinSmtp';
   try {
-    const [xml, pdf] = await Promise.all([ctx.pac.xml(uuid), ctx.pac.pdf(uuid)]);
+    const [xml, pdf] = await Promise.all([xmlLeido ?? ctx.pac.xml(uuid), ctx.pac.pdf(uuid)]);
     const texto = `Hola, te mandamos la factura de tu pago ${folioTexto} del evento ${evento} por $${a.monto.toLocaleString('es-MX', { minimumFractionDigits: 2 })}. Folio fiscal: ${uuid}.`;
     await mailer.send({
       to: para,
@@ -374,6 +395,8 @@ export async function pagosDelMes(db: PrismaClient, mes: string, ahora = new Dat
     orderBy: [{ fecha: 'asc' }, { folio: 'asc' }],
   });
   const hoy = hoyCivilMexico(ahora);
+  // El número de cada factura, del espejo del PAC (17-dic-2026).
+  const numeros = await numerosDeFactura(db, pagos.map((p) => p.facturaUuid));
   const fila = (p: PagoConEvento, a: AnalisisFactura) => ({
     pagoId: p.id,
     quoteId: p.quoteId,
@@ -390,6 +413,7 @@ export async function pagosDelMes(db: PrismaClient, mes: string, ahora = new Dat
     pidioFactura: a.pidioFactura,
     faltantes: a.faltantes,
     facturaUuid: p.facturaUuid,
+    ...camposDeFactura(numeros, p.facturaUuid),
     facturadoAt: p.facturadoAt?.toISOString() ?? null,
     motivo: a.motivo,
   });
