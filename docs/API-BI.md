@@ -34,8 +34,10 @@ final), y va con **otra llave**, `BI_IMPORT_API_KEY`. La de lectura no la abre (
 Todo el dinero que se mueve —pagos, cargos del punto de venta, depósitos y abonos de
 banqueteros, devoluciones, y los totales del evento (`total`, `renta.total`,
 `otros.total`, `pagado`, `saldo`)— viaja en **pesos con a lo más dos decimales**
-(`7850.5` = $7,850.50). Antes eran siempre enteros. El catálogo (rentas, paquetes,
-servicios, DJ) sigue en pesos enteros.
+(`7850.5` = $7,850.50). Antes eran siempre enteros. **Desde el 17-dic-2026 también el
+catálogo** (`/catalogos`: `capillaSabado`, `servicios[].precio`,
+`paquetesAlimentos[].precios[].precioPorPersona`, y las rentas y el DJ que salen en los
+renglones) puede traer centavos; antes iba en pesos enteros.
 
 Al **importar** también se aceptan centavos; con más de dos decimales el renglón se
 rechaza. Para comparar montos, hacerlo al centavo (redondear a 2 decimales), no con

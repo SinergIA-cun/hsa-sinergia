@@ -3,7 +3,7 @@ import { Fragment, useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Receipt, ShoppingBag } from 'lucide-react';
 import { ReciboWhatsApp, type ClienteContacto } from './ReciboWhatsApp.tsx';
-import { describirFormasPago, formatFolio, PRODUCTO_INFO } from '@hsa/shared';
+import { centavos, describirFormasPago, formatFolio, PRODUCTO_INFO } from '@hsa/shared';
 import { api, API_BASE } from '../lib/api.ts';
 import { formatMXN } from '../lib/money.ts';
 import { formatEventDate } from '../lib/date.ts';
@@ -320,7 +320,8 @@ function AgregarCargo({
     setError('');
   }
 
-  const total = (Number(cantidad) || 0) * (Number(precio) || 0);
+  // En centavos, igual que el servidor (17-dic-2026): 3 × 3,987.35 da 11,962.05 y no 11,962.050000000001.
+  const total = centavos((Number(cantidad) || 0) * (Number(precio) || 0));
 
   async function guardar(e: FormEvent) {
     e.preventDefault();

@@ -315,7 +315,7 @@ function RegistrarDeposito({
     e.preventDefault();
     setError('');
     if (!montoValido) {
-      setError('El monto va en pesos enteros, sin centavos.');
+      setError('Escribe un monto mayor que cero, con hasta dos decimales.');
       return;
     }
     const errorDeFormas = errorFormas(formas, Number(monto));
@@ -366,7 +366,7 @@ function RegistrarDeposito({
         después.
       </p>
       <form onSubmit={registrar} className="space-y-3">
-        <Field label="Monto (pesos enteros)">
+        <Field label="Monto">
           <MoneyInput value={monto} onValue={setMonto} placeholder="ej. 323,345" />
         </Field>
         <FormasPagoCampo value={formas} onChange={setFormas} monto={Number(monto) || 0} />

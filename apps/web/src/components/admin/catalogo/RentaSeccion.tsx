@@ -1,6 +1,6 @@
 import { useMemo, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { AlertTriangle, Plus, Trash2, X } from 'lucide-react';
-import { nombreCortoEspacio, type ColumnaRenta } from '@hsa/shared';
+import { nombreCortoEspacio, pesosTexto, type ColumnaRenta } from '@hsa/shared';
 import type { RentaRenglon, TablaRentaCatalogo } from '../../../lib/types.ts';
 import { bandasDeGrupo } from '../../../lib/bandasDeGrupo.ts';
 import { BarraGuardar, useGuardar } from './guardado.tsx';
@@ -8,8 +8,6 @@ import { EncabezadoColumna } from './renta/EncabezadoColumna.tsx';
 import { aPayload, claveNueva, hojaDe, leerPesos, ordenar, pegarBloque, revisar, type Fila, type Hoja } from './renta/hoja.ts';
 
 export type TablaRentaPayload = ReturnType<typeof aPayload>;
-
-const miles = new Intl.NumberFormat('es-MX', { maximumFractionDigits: 0 });
 
 /**
  * La tabla de renta como una hoja de cálculo (16-oct-2026): se escribe en la
@@ -538,7 +536,7 @@ function Celda({
 }) {
   const [enfocada, setEnfocada] = useState(false);
   const n = leerPesos(valor);
-  const mostrado = enfocada || n == null ? valor : `$${miles.format(n)}`;
+  const mostrado = enfocada || n == null ? valor : pesosTexto(n);
 
   function teclas(e: KeyboardEvent<HTMLInputElement>) {
     const el = e.currentTarget;
@@ -571,7 +569,7 @@ function Celda({
     <input
       id={id}
       value={mostrado}
-      inputMode="numeric"
+      inputMode="decimal"
       placeholder="—"
       aria-label={etiqueta}
       aria-invalid={mala || undefined}

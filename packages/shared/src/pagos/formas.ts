@@ -63,8 +63,8 @@ export const formaPagoSchema = z.enum(FORMAS_PAGO);
 export const metodoCapturaSchema = z.enum([...FORMAS_PAGO, 'tarjeta']);
 
 /**
- * Las partes de un pago dividido. Los montos aceptan centavos (`montoSchema`) y
- * se suman con `sumarDinero` para no perder ninguno al cuadrar contra el pago.
+ * Las partes de un pago dividido. Cada monto, con hasta dos decimales (más se
+ * rechaza, nunca se redondea); se suman con `sumarDinero` al cuadrar contra el pago.
  */
 export const formasPagoSchema = z
   .array(

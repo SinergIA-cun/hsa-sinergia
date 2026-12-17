@@ -1,4 +1,4 @@
-import { tieneCentavosValidos, sumarDinero } from '@hsa/shared';
+import { centavos, restarDinero, sumarDinero, tieneCentavosValidos } from '@hsa/shared';
 import { useState } from 'react';
 import type { QuoteBreakdown, QuoteLine } from '@hsa/shared';
 import { api } from '../lib/api.ts';
@@ -32,10 +32,12 @@ export function AjustarPrecioForm({
 }) {
   const rentaSalon = suma(breakdown.lines.filter(esRentaSalon));
   // Lo demás de la renta (horas extra y PAX del punto de venta, capilla…) no se toca aquí.
-  const otraRenta = Math.round(breakdown.rentaTotal) - rentaSalon;
+  // En centavos y no `Math.round` (17-dic-2026): redondear a pesos movía el total
+  // por centavos sin que nadie lo pidiera.
+  const otraRenta = restarDinero(centavos(breakdown.rentaTotal), rentaSalon);
   // Los alimentos solo se ajustan si son pactados (eventos del BI); los del catálogo, no.
   const otrosEditables = !breakdown.lines.some((l) => l.grupo === 'otros' && !l.cargoId && !esOtrosPactado(l));
-  const otrosActual = Math.round(breakdown.otrosTotal ?? 0);
+  const otrosActual = centavos(breakdown.otrosTotal ?? 0);
 
   const [renta, setRenta] = useState(String(rentaSalon));
   const [otros, setOtros] = useState(String(otrosActual));
@@ -45,13 +47,13 @@ export function AjustarPrecioForm({
 
   const nRenta = Number(renta || 0);
   const nOtros = otrosEditables ? Number(otros || 0) : otrosActual;
-  const nuevoTotal = nRenta + otraRenta + nOtros;
+  const nuevoTotal = sumarDinero(nRenta, otraRenta, nOtros);
 
   async function guardar(e: React.FormEvent) {
     e.preventDefault();
     if (!tieneCentavosValidos(nRenta) || nRenta < 0) return setError('La renta admite a lo más dos decimales.');
-    if (nRenta + otraRenta < pagado) return setError(`Ya hay ${formatMXN(pagado)} pagados: la renta no puede quedar por debajo.`);
-    if (nuevoTotal === total) return setError('El total es el mismo: no hay nada que ajustar.');
+    if (sumarDinero(nRenta, otraRenta) < pagado) return setError(`Ya hay ${formatMXN(pagado)} pagados: la renta no puede quedar por debajo.`);
+    if (nuevoTotal === centavos(total)) return setError('El total es el mismo: no hay nada que ajustar.');
     if (motivo.trim().length < 3) return setError('Escribe el motivo del ajuste.');
     setError('');
     setEnviando(true);

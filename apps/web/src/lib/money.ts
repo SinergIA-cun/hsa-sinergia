@@ -23,7 +23,8 @@ export function formatMXN(n: number): string {
 /** ¿Lo tecleado es un monto válido? Pesos con a lo más dos decimales y mayor a cero. */
 export function esMontoValido(texto: string, { permitirCero = false } = {}): boolean {
   const t = texto.trim();
-  if (!/^\d+(\.\d{1,2})?$/.test(t)) return false;
+  // "3987." también vale (17-dic-2026): es lo que queda mientras se teclea.
+  if (!/^\d+(\.\d{0,2})?$/.test(t)) return false;
   const n = Number(t);
   return permitirCero ? n >= 0 : n > 0;
 }

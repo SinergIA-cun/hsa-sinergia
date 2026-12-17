@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { tieneCentavosValidos } from '@hsa/shared';
 import { Field, MoneyInput, TextInput } from '../../ui.tsx';
 import type { CatalogoContenido } from '../../../lib/types.ts';
 import { BarraGuardar, useGuardar } from './guardado.tsx';
@@ -84,7 +85,7 @@ export function ParametrosSeccion({
     if (String(pct) !== aPct(params[campo])) patch[campo] = aFraccion(pct);
   }
   const capillaNum = Number(capilla);
-  if (capilla.trim() === '' || !Number.isInteger(capillaNum) || capillaNum < 0) {
+  if (capilla.trim() === '' || !tieneCentavosValidos(capillaNum) || capillaNum < 0) {
     malo = true;
   } else if (capillaNum !== params.capillaSabado) {
     patch.capillaSabado = capillaNum;
@@ -111,7 +112,7 @@ export function ParametrosSeccion({
 
   async function guardar() {
     if (malo) {
-      setInvalido('Las tasas van de 0 a 100 (por ciento); la capilla, en pesos enteros; las personas extra, un número entero.');
+      setInvalido('Las tasas van de 0 a 100 (por ciento); la capilla, con a lo más dos decimales; las personas extra, un número entero.');
       return;
     }
     setInvalido('');
@@ -143,7 +144,6 @@ export function ParametrosSeccion({
         ))}
         <Field label="Capilla en sábado (MXN)" hint="Entre semana es cortesía; el sábado se cobra.">
           <MoneyInput
-                enteros
             value={capilla}
             onValue={(v) => {
               limpiar();

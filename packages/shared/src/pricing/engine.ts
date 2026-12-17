@@ -111,6 +111,8 @@ export function computeQuote(
     const nivel = nivelConExtras(rows, row, tocan, catalog.toleranciaExtras ?? 0);
     const precioNivel = precioDe(nivel.row.prices, col);
     const usaExtras = nivel.extras > 0 && precioNivel != null && nivel.row.max != null;
+    // A pesos redondos a propósito: es la regla de cobro de la persona extra, no
+    // un candado de enteros (sigue igual con precios con centavos, 17-dic-2026).
     const porPersonaExtra = usaExtras ? Math.round(precioNivel! / nivel.row.max!) : 0;
     const monto = usaExtras ? precioNivel! + nivel.extras * porPersonaExtra : precioDia;
     rentaEspacios += monto;
@@ -441,7 +443,12 @@ export function porPersonaDelNivel(
     const rango = findBracket(pkg.brackets, sel.invitados);
     if (rango) {
       const { row } = nivelConExtras(pkg.brackets, rango, sel.invitados, tol);
-      alimentos = Math.round(row.pricePerPerson * (pkg.ivaIncluded ? 1 : 1 + catalog.ivaRate));
+      // Con IVA incluido, el precio tal cual: desde el 17-dic-2026 puede traer
+      // centavos y redondearlo a pesos los perdía. Sumándole el IVA se sigue
+      // sugiriendo en pesos redondos, como siempre.
+      alimentos = pkg.ivaIncluded
+        ? round2(row.pricePerPerson)
+        : Math.round(row.pricePerPerson * (1 + catalog.ivaRate));
     }
   }
   return { renta, alimentos };

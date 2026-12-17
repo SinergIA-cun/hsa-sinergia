@@ -46,7 +46,8 @@ export function ServiciosBanqueteroCampo({
           />
           <MoneyInput
             value={s.monto == null ? '' : String(s.monto)}
-            onValue={(v) => actualizar(i, { monto: v.trim() === '' ? null : Math.trunc(Number(v) || 0) })}
+            // Con centavos (17-dic-2026): el `Math.trunc` era de cuando la columna era entera.
+            onValue={(v) => actualizar(i, { monto: v.trim() === '' ? null : Number(v) || 0 })}
             placeholder="Monto (opcional)"
             aria-label="Lo que cobra el banquetero"
           />
