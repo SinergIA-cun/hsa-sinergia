@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { tieneCentavosValidos } from '@hsa/shared';
 import { Plus, Save, Check, X, Pencil } from 'lucide-react';
 import { formatMXN } from '../../../lib/money.ts';
 import { Button, Field, MoneyInput, SelectInput, TextInput } from '../../ui.tsx';
@@ -241,7 +242,7 @@ function ServicioRow({
 
   async function guardar() {
     const n = Number(price);
-    if (!nombre.trim() || !Number.isInteger(n) || n < 0) return;
+    if (!nombre.trim() || !tieneCentavosValidos(n) || n < 0) return;
     const pct = leerComision(comision);
     if (pct === undefined) {
       setInvalido('La comisión es un porcentaje de 0 a 100.');
@@ -275,8 +276,7 @@ function ServicioRow({
           />
           <CategoriaInput value={categoria} onChange={setCategoria} />
           <KindSelect value={kind} onChange={setKind} />
-          <MoneyInput
-                enteros aria-label="Precio del servicio" value={price} onValue={setPrice} />
+          <MoneyInput aria-label="Precio del servicio" value={price} onValue={setPrice} />
         </div>
         <ProveedorCampos
           proveedores={proveedores}
@@ -380,8 +380,8 @@ function NuevoServicio({
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     const n = Number(price);
-    if (!nombre.trim() || price.trim() === '' || !Number.isInteger(n) || n < 0) {
-      setInvalido('Pon un nombre y un precio en pesos enteros (≥ 0).');
+    if (!nombre.trim() || price.trim() === '' || !tieneCentavosValidos(n) || n < 0) {
+      setInvalido('Pon un nombre y un precio (≥ 0, a lo más dos decimales).');
       return;
     }
     const pct = leerComision(comision);
@@ -428,9 +428,8 @@ function NuevoServicio({
       <Field label="Tipo de cobro">
         <KindSelect value={kind} onChange={setKind} />
       </Field>
-      <Field label="Precio (MXN)" hint="Pesos enteros, sin centavos.">
-        <MoneyInput
-                enteros value={price} onValue={setPrice} placeholder="0" />
+      <Field label="Precio (MXN)" hint="Con centavos si hace falta (desde el 17-dic-2026).">
+        <MoneyInput value={price} onValue={setPrice} placeholder="0" />
       </Field>
       <Field
         label="Proveedor, comisión y quién lo cobra"

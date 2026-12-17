@@ -301,15 +301,21 @@ describe('servicios del catálogo', () => {
     ).toBe(2); // el alta y la baja
   });
 
-  it('rechaza precio negativo o no entero', async () => {
+  it('rechaza precio negativo o con más de dos decimales; acepta centavos', async () => {
+    // Desde el 17-dic-2026 el catálogo lleva centavos: 99.5 entra tal cual.
     const cat = await catalogoDePrueba('SERV-PRECIO', 2066);
     await expect(
       crearServicio(prisma, cat.id, { nombre: 'Negativo', kind: 'fijo', price: -1 }, actor),
     ).rejects.toThrow();
     await expect(
-      crearServicio(prisma, cat.id, { nombre: 'Fraccionado', kind: 'fijo', price: 99.5 }, actor),
+      crearServicio(prisma, cat.id, { nombre: 'Tres decimales', kind: 'fijo', price: 99.555 }, actor),
     ).rejects.toThrow();
     expect(await prisma.addOn.count({ where: { priceListId: cat.id, nombre: 'Negativo' } })).toBe(0);
+    expect(await prisma.addOn.count({ where: { priceListId: cat.id, nombre: 'Tres decimales' } })).toBe(0);
+
+    await crearServicio(prisma, cat.id, { nombre: 'Con centavos', kind: 'fijo', price: 3987.35 }, actor);
+    const creado = await prisma.addOn.findFirstOrThrow({ where: { priceListId: cat.id, nombre: 'Con centavos' } });
+    expect(creado.price).toBe(3987.35);
   });
 
   it('solo admin', async () => {
@@ -426,10 +432,18 @@ describe('paquetes de alimentos del catálogo', () => {
     expect(await prisma.foodPackagePrice.count({ where: { packageId: p.id } })).toBe(3);
   });
 
-  it('rechaza un precio por persona negativo o no entero', async () => {
+  it('rechaza un precio por persona negativo o con más de dos decimales; acepta centavos', async () => {
     const cat = await catalogoDePrueba('PAQ-PRECIO', 2060);
     const eventTypeId = await bodaId();
-    for (const pricePerPerson of [-1, 400.5]) {
+    const conCentavos = await crearPaquete(
+      prisma,
+      cat.id,
+      { nombre: 'Precio con centavos', eventTypeId, brackets: [{ min: 1, max: null, pricePerPerson: 400.5 }] },
+      actor,
+    );
+    const rango = await prisma.foodPackagePrice.findFirstOrThrow({ where: { packageId: conCentavos.id } });
+    expect(rango.pricePerPerson).toBe(400.5);
+    for (const pricePerPerson of [-1, 400.555]) {
       await expect(
         crearPaquete(
           prisma,
@@ -611,15 +625,21 @@ describe('DJ y parámetros del catálogo', () => {
     expect(sinRenglon.total).toBeLessThan(conRenglon.total);
   });
 
-  it('rechaza un precio de DJ negativo o no entero, y un tipo de evento inexistente', async () => {
+  it('rechaza un precio de DJ negativo o con más de dos decimales, y un tipo de evento inexistente', async () => {
     const cat = await catalogoDePrueba('DJ-MAL', 2052);
     const boda = await bodaId();
     await expect(
       editarDj(prisma, cat.id, { precios: [{ eventTypeId: boda, price: -1 }] }, actor),
     ).rejects.toThrow();
     await expect(
-      editarDj(prisma, cat.id, { precios: [{ eventTypeId: boda, price: 2950.5 }] }, actor),
+      editarDj(prisma, cat.id, { precios: [{ eventTypeId: boda, price: 2950.555 }] }, actor),
     ).rejects.toThrow();
+    // Con centavos sí (17-dic-2026).
+    await editarDj(prisma, cat.id, { precios: [{ eventTypeId: boda, price: 2950.5 }] }, actor);
+    const dj = await prisma.djHoraExtraPrice.findUniqueOrThrow({
+      where: { priceListId_eventTypeId: { priceListId: cat.id, eventTypeId: boda } },
+    });
+    expect(dj.price).toBe(2950.5);
     await expect(
       editarDj(prisma, cat.id, { precios: [{ eventTypeId: 'no-existe', price: 100 }] }, actor),
     ).rejects.toMatchObject({ status: 400 });
@@ -630,13 +650,13 @@ describe('DJ y parámetros del catálogo', () => {
     const actualizado = await editarParametros(
       prisma,
       cat.id,
-      { ivaRate: 0.08, extraHourRate: 0.07, foodDiscountRate: 0.03, capillaSabado: 7500 },
+      { ivaRate: 0.08, extraHourRate: 0.07, foodDiscountRate: 0.03, capillaSabado: 7500.5 },
       actor,
     );
     expect(actualizado.ivaRate).toBeCloseTo(0.08);
     expect(actualizado.extraHourRate).toBeCloseTo(0.07);
     expect(actualizado.foodDiscountRate).toBeCloseTo(0.03);
-    expect(actualizado.capillaSabado).toBe(7500);
+    expect(actualizado.capillaSabado).toBe(7500.5);
     expect(
       await prisma.priceListAudit.count({ where: { priceListId: cat.id, tipo: 'parametros' } }),
     ).toBe(1);
@@ -649,9 +669,10 @@ describe('DJ y parámetros del catálogo', () => {
     for (const data of [{ ivaRate: 16 }, { ivaRate: -0.1 }, { extraHourRate: 1.5 }, { foodDiscountRate: 2 }]) {
       await expect(editarParametros(prisma, cat.id, data, actor)).rejects.toThrow();
     }
-    // La capilla es un PRECIO en pesos, no una tasa: entero y no negativo.
+    // La capilla es un PRECIO en pesos, no una tasa: no negativo y con a lo más
+    // dos decimales (desde el 17-dic-2026 admite centavos).
     await expect(editarParametros(prisma, cat.id, { capillaSabado: -1 }, actor)).rejects.toThrow();
-    await expect(editarParametros(prisma, cat.id, { capillaSabado: 5000.5 }, actor)).rejects.toThrow();
+    await expect(editarParametros(prisma, cat.id, { capillaSabado: 5000.555 }, actor)).rejects.toThrow();
 
     const despues = await prisma.priceList.findUniqueOrThrow({ where: { id: cat.id } });
     expect(despues.ivaRate).toBe(antes.ivaRate);

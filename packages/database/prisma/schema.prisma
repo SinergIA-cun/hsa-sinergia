@@ -141,7 +141,7 @@ model PriceList {
   /// persona). Con 121 ya se cobra el nivel siguiente. 0 = nunca (como antes).
   toleranciaExtras Int   @default(0)
   foodDiscountRate Float @default(0.05)
-  capillaSabado    Int   @default(5000)
+  capillaSabado    Float @default(5000)
 
   rentalPrices RentalPrice[]
   columnasRenta ColumnaRenta[]
@@ -303,7 +303,7 @@ model DjHoraExtraPrice {
   priceListId String
   eventType   EventType @relation(fields: [eventTypeId], references: [id])
   eventTypeId String
-  price       Int
+  price       Float
 
   @@unique([priceListId, eventTypeId])
 }
@@ -444,7 +444,7 @@ model ApartadoFecha {
   banqueteroId      String?
   client            Client?         @relation(fields: [clientId], references: [id], onDelete: Restrict)
   clientId          String?
-  /// El precio que ya se pactó por la fecha, en pesos enteros, si lo hay. No es
+  /// El precio que ya se pactó por la fecha, con centavos, si lo hay. No es
   /// un total calculado: un apartado sigue sin pasar por el motor de precios.
   /// Se enseña al convertir para que no se pierda.
   precioAcordado    Float?
@@ -846,7 +846,7 @@ model FoodPackagePrice {
   packageId      String
   min            Int
   max            Int?
-  pricePerPerson Int
+  pricePerPerson Float
 }
 
 model AddOn {
@@ -857,7 +857,7 @@ model AddOn {
   /// sola lista plana ya no se podía recorrer.
   categoria   String?
   kind        AddOnKind
-  price       Int
+  price       Float
   activo      Boolean       @default(true)
   priceList   PriceList     @relation(fields: [priceListId], references: [id])
   priceListId String
@@ -949,7 +949,7 @@ model SpacePaymentRule {
   id                String @id @default(cuid())
   space             Space  @relation(fields: [spaceId], references: [id])
   spaceId           String @unique
-  anticipo          Int
+  anticipo          Float
   complementoPct    Float
   liquidarDiasAntes Int    @default(30)
 }

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { PrismaClient } from '@hsa/database';
-import { COLUMNAS_BASE, validarBrackets, validarColumnas, type ColumnaRenta } from '@hsa/shared';
+import { COLUMNAS_BASE, centavos, montoNoNegativoSchema, validarBrackets, validarColumnas, type ColumnaRenta } from '@hsa/shared';
 import { QuoteError, type Actor } from '../quotes/service.js';
 import { contratosQueUsan } from '../quotes/usos.js';
 import { columnasDe, preciosDe, tablasDe, type TablaRentaDef } from '../catalog/loader.js';
@@ -47,8 +47,8 @@ const renglonSchema = z.object({
   tipo: CLAVE,
   min: z.number().int().min(1),
   max: z.number().int().min(1).nullable(),
-  /** Pesos enteros por clave de columna; `null` = sin precio. Prisma trunca flotantes: se exige `int()`. */
-  precios: z.record(CLAVE, z.number().int().nonnegative().nullable()),
+  /** Pesos con hasta dos decimales por clave de columna (17-dic-2026); `null` = sin precio. */
+  precios: z.record(CLAVE, montoNoNegativoSchema.nullable()),
 });
 
 const tablaSchema = z.object({
@@ -180,7 +180,11 @@ export async function guardarTablaRenta(db: PrismaClient, priceListId: string, r
 
     // Renglones: solo los precios de columnas que existen, y sin los vacíos.
     const preciosLimpios = (p: Record<string, number | null>) =>
-      Object.fromEntries(Object.entries(p).filter(([k, v]) => v != null && claves.includes(k)));
+      Object.fromEntries(
+        Object.entries(p)
+          .filter(([k, v]) => v != null && claves.includes(k))
+          .map(([k, v]) => [k, centavos(v!)]),
+      );
     const quedan = new Set(ids);
     const quitados = actuales.filter((a) => !quedan.has(a.id));
     if (quitados.length) await tx.rentalPrice.deleteMany({ where: { id: { in: quitados.map((q) => q.id) } } });

@@ -1,25 +1,22 @@
 import { z } from 'zod';
 import type { Prisma, PrismaClient } from '@hsa/database';
-import { validarBrackets } from '@hsa/shared';
+import { centavos, montoNoNegativoSchema, validarBrackets } from '@hsa/shared';
 import { QuoteError, type Actor } from '../quotes/service.js';
 import { contratosQueUsan, mensajeEnUso } from '../quotes/usos.js';
 import { registrarCambioCatalogo } from './audit.js';
 
 /**
- * Un precio en pesos.
- *
- * `int()` no es cosmético: Prisma NO rechaza un flotante en una columna `Int`, lo
- * **trunca** sin error ni aviso (5.5 → 5, 3165.5 → 3165) y manda a Postgres el
- * entero ya recortado. Un precio con centavos entraría como un precio un peso
- * abajo.
+ * Un precio en pesos, con hasta dos decimales (17-dic-2026: el catálogo se abrió
+ * a centavos y sus columnas pasaron a `double precision`). Más de dos decimales
+ * se rechaza, no se redondea.
  */
-const precio = z.number().int().nonnegative();
+const precio = montoNoNegativoSchema;
 
 /**
- * Ningún precio entra a la base sin pasar por aquí, aunque Zod ya haya exigido
- * `int()`. Es la última red antes de Prisma, que trunca en silencio.
+ * Ningún precio entra a la base sin pasar por aquí: lo deja en centavos exactos
+ * (sin el ruido de la coma flotante), como el resto del dinero.
  */
-const aPesos = (n: number): number => Math.round(n);
+const aPesos = (n: number): number => centavos(n);
 
 /** Existe el catálogo, o 404. Se hace dentro de la transacción del cambio. */
 export async function assertCatalogo(tx: Prisma.TransactionClient, priceListId: string): Promise<void> {
@@ -561,7 +558,7 @@ export const editarParametrosSchema = z
     ivaRate: tasa.optional(),
     extraHourRate: tasa.optional(),
     foodDiscountRate: tasa.optional(),
-    /** La capilla en sábado sí es un PRECIO en pesos: entero, como todos. */
+    /** La capilla en sábado sí es un PRECIO en pesos, con centavos como todos. */
     capillaSabado: precio.optional(),
     /** Personas extra antes de brincar de nivel. Un conteo: entero, 0 = nunca. */
     toleranciaExtras: z.number().int().min(0).max(1000).optional(),

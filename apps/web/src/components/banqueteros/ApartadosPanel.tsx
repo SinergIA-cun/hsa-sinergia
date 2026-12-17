@@ -438,7 +438,7 @@ function CrearApartado({
             </SelectInput>
           </Field>
         )}
-        <Field label="Depósito (opcional, pesos enteros)">
+        <Field label="Depósito (opcional)">
           <MoneyInput value={deposito} onValue={setDeposito} placeholder="0" />
         </Field>
         {depositoNum > 0 && (
@@ -460,7 +460,7 @@ function CrearApartado({
           <TextInput value={nota} onChange={(e) => setNota(e.target.value)} placeholder="ej. graduación 2028" />
         </Field>
 
-        {!depositoValido && <p className="text-xs text-wine">El depósito va en pesos enteros.</p>}
+        {!depositoValido && <p className="text-xs text-wine">El depósito admite hasta dos decimales.</p>}
 
         {choque && (
           <div className="space-y-2 rounded-lg border border-wine/30 bg-wine/5 p-3">

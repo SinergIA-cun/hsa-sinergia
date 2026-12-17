@@ -55,8 +55,8 @@ export const formaPagoSchema = z.enum(FORMAS_PAGO);
 export const metodoCapturaSchema = z.enum([...FORMAS_PAGO, 'tarjeta']);
 
 /**
- * Las partes de un pago dividido. Los montos son enteros: Prisma trunca los
- * flotantes al escribir, así que un decimal aquí perdería centavos en silencio.
+ * Las partes de un pago dividido. Cada monto, con hasta dos decimales: más se
+ * rechaza, nunca se redondea.
  */
 export const formasPagoSchema = z
   .array(

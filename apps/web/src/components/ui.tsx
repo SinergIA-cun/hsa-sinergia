@@ -2,6 +2,7 @@ import {
   forwardRef,
   useEffect,
   useRef,
+  useState,
   type ButtonHTMLAttributes,
   type InputHTMLAttributes,
   type SelectHTMLAttributes,
@@ -82,17 +83,24 @@ function soloDigitos(v: unknown): string {
 }
 
 /**
- * Lo que se tecleó, limpio: dígitos y, con centavos, un punto con a lo más dos
- * decimales ("7,850.505" → "7850.50"). Las comas son de millar: se quitan.
+ * Lo que se tecleó, limpio: dígitos y un punto con a lo más dos decimales
+ * ("7,850.505" → "7850.50"). Las comas son de millar: se quitan.
  */
-export function limpiarMonto(v: unknown, conCentavos = true): string {
-  if (!conCentavos) return soloDigitos(v);
+export function limpiarMonto(v: unknown): string {
   const texto = String(v ?? '').replace(/[^\d.]/g, '');
   const punto = texto.indexOf('.');
   if (punto === -1) return soloDigitos(texto);
   const entero = soloDigitos(texto.slice(0, punto)) || '0';
   const decimales = texto.slice(punto + 1).replace(/\./g, '').slice(0, 2);
   return `${entero}.${decimales}`;
+}
+
+/** Lo que cuenta para colocar el cursor: dígitos y el punto (las comas no). */
+const SIGNIFICATIVO = /[\d.]/;
+
+/** ¿Dicen la misma cantidad? "3987." = "3987" = "3987.0"; "" cuenta como 0. */
+function mismaCifra(a: string, b: string): boolean {
+  return Number(a) === Number(b);
 }
 
 /**
@@ -102,8 +110,15 @@ export function limpiarMonto(v: unknown, conCentavos = true): string {
  * cero de más sin notarlo. El estado guarda la cifra pelona ("7850.50"): quien lo
  * usa la convierte con `Number()`.
  *
- * Acepta centavos (Jorge, 15-oct-2026) salvo con `enteros`, que es para lo que va
- * en pesos enteros por regla: los precios del catálogo y los folios.
+ * Acepta centavos (Jorge, 15-oct-2026). Desde el 17-dic-2026 también en el
+ * catálogo: ya no hay campos de dinero en pesos enteros.
+ *
+ * Lo tecleado se guarda como borrador propio (17-dic-2026, "no deja poner
+ * decimales"): hay quien guarda el monto como `number` y lo regresa con
+ * `String(n)`, y así "3987." volvía como "3987" y el punto se perdía en la misma
+ * tecla. Ahora el borrador solo se reemplaza cuando el `value` de afuera dice
+ * OTRA cantidad (un producto elegido, un reinicio del formulario); si dice la
+ * misma, se queda lo tecleado, con su punto o su cero final.
  *
  * No es `type="number"`: ese no admite comas y además trae la ruedita del ratón,
  * que sobre un campo de dinero cambia el monto por accidente con solo pasar el
@@ -120,14 +135,18 @@ export const MoneyInput = forwardRef<
   Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'type'> & {
     value: string | number;
     onValue: (cifra: string) => void;
-    /** Solo pesos enteros (catálogo, folios). */
-    enteros?: boolean;
   }
->(function MoneyInput({ className, value, onValue, enteros = false, ...props }, ref) {
+>(function MoneyInput({ className, value, onValue, ...props }, ref) {
   const propio = useRef<HTMLInputElement | null>(null);
   const caret = useRef<number | null>(null);
 
-  const cifra = limpiarMonto(value, !enteros);
+  const deFuera = limpiarMonto(value);
+  const [borrador, setBorrador] = useState(deFuera);
+  const cifra = mismaCifra(borrador, deFuera) ? borrador : deFuera;
+  // Ajuste de estado durante el render (el patrón que recomienda React para
+  // seguir a una prop): en el siguiente render ya coinciden y no se repite.
+  if (cifra !== borrador) setBorrador(cifra);
+
   const [entero, decimales] = cifra.split('.');
   const visible =
     cifra === '' ? '' : `${Number(entero).toLocaleString('es-MX')}${decimales !== undefined ? `.${decimales}` : ''}`;
@@ -137,13 +156,12 @@ export const MoneyInput = forwardRef<
     const pendientes = caret.current;
     if (!el || pendientes == null) return;
     caret.current = null;
-    const significativo = enteros ? /\d/ : /[\d.]/;
     // Después de N caracteres significativos contando desde la izquierda, ¿en
     // qué posición del texto con comas queda el cursor?
     let vistos = 0;
     let pos = el.value.length;
     for (let i = 0; i < el.value.length; i++) {
-      if (significativo.test(el.value[i] ?? '')) vistos++;
+      if (SIGNIFICATIVO.test(el.value[i] ?? '')) vistos++;
       if (vistos === pendientes) {
         pos = i + 1;
         break;
@@ -151,7 +169,7 @@ export const MoneyInput = forwardRef<
     }
     if (pendientes === 0) pos = 0;
     el.setSelectionRange(pos, pos);
-  }, [visible, enteros]);
+  }, [visible]);
 
   // El "$" va fuera del valor: es un adorno, así que copiar el monto o leerlo
   // con lector de pantalla sigue dando solo la cifra. El `pl-7` va al final para
@@ -171,14 +189,15 @@ export const MoneyInput = forwardRef<
           else if (ref) ref.current = el;
         }}
         type="text"
-        inputMode={enteros ? 'numeric' : 'decimal'}
+        inputMode="decimal"
         autoComplete="off"
         value={visible}
         onChange={(e) => {
           const hastaElCursor = e.target.value.slice(0, e.target.selectionStart ?? 0);
-          const significativo = enteros ? /\d/ : /[\d.]/;
-          caret.current = hastaElCursor.split('').filter((c) => significativo.test(c)).length;
-          onValue(limpiarMonto(e.target.value, !enteros));
+          caret.current = hastaElCursor.split('').filter((c) => SIGNIFICATIVO.test(c)).length;
+          const limpio = limpiarMonto(e.target.value);
+          setBorrador(limpio);
+          onValue(limpio);
         }}
         className={cn(inputBase, 'tabular-nums', className, 'pl-6')}
         {...props}
