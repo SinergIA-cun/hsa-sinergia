@@ -100,6 +100,9 @@ const SIGNIFICATIVO = /[\d.]/;
 
 /** ¿Dicen la misma cantidad? "3987." = "3987" = "3987.0"; "" cuenta como 0. */
 function mismaCifra(a: string, b: string): boolean {
+  // Vacío y "0" NO son la misma cifra: en el DJ vacío es «no se ofrece» y 0 es
+  // «gratis»; si el padre pasa de uno a otro, el campo debe mostrarlo.
+  if ((a === '') !== (b === '')) return false;
   return Number(a) === Number(b);
 }
 

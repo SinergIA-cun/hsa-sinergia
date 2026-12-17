@@ -7,7 +7,6 @@ import { loadConfig } from '../config.js';
 import { hashPassword } from '../auth/password.js';
 import { clonarCatalogo, activarCatalogo, listarCatalogos } from './service.js';
 import { contenidoDeCatalogo } from './contenido.js';
-import { centavos, tieneCentavosValidos } from '@hsa/shared';
 import { preciosDe } from '../catalog/loader.js';
 
 let app: FastifyInstance;
@@ -142,12 +141,12 @@ describe('catálogos', () => {
     });
     const [pb_, pc_] = [preciosDe(rb.precios), preciosDe(rc.precios)];
     for (const k of ['sabado', 'viernes', 'viernesEspecial', 'domAJue']) {
-      expect(pc_[k] ?? null).toBe(pb_[k] == null ? null : centavos(pb_[k]! * 1.1));
+      expect(pc_[k] ?? null).toBe(pb_[k] == null ? null : Math.round(pb_[k]! * 1.1));
     }
 
     const ab = await prisma.addOn.findFirstOrThrow({ where: { priceListId: base.id }, orderBy: { nombre: 'asc' } });
     const ac = await prisma.addOn.findFirstOrThrow({ where: { priceListId: clon.id, nombre: ab.nombre } });
-    expect(ac.price).toBe(centavos(ab.price * 1.1));
+    expect(ac.price).toBe(Math.round(ab.price * 1.1));
     expect(ac.activo).toBe(ab.activo); // el servicio dado de baja sigue de baja
 
     const pb = await prisma.foodPackage.findFirstOrThrow({
@@ -160,14 +159,13 @@ describe('catálogos', () => {
       include: { brackets: { orderBy: { min: 'asc' } } },
     });
     expect(pc.brackets.map((b) => b.pricePerPerson)).toEqual(
-      pb.brackets.map((b) => centavos(b.pricePerPerson * 1.1)),
+      pb.brackets.map((b) => Math.round(b.pricePerPerson * 1.1)),
     );
   });
 
-  it('el incremento redondea a centavos, no a pesos', async () => {
-    // Desde el 17-dic-2026 el catálogo lleva centavos (columnas `double
-    // precision`): el clon queda al centavo, sin ruido de coma flotante y sin
-    // redondear a pesos.
+  it('el incremento deja el catálogo en pesos enteros', async () => {
+    // Las columnas aceptan centavos desde el 17-dic-2026, pero el incremento
+    // general redondea a pesos: un catálogo clonado sale en pesos redondos.
     const PCT = 7.3;
     const { base, clon } = await clonDelActivo('CLON-FRACCION', 2091, PCT);
     const factor = 1 + PCT / 100;
@@ -182,17 +180,17 @@ describe('catálogos', () => {
       const [pb_, pc_] = [preciosDe(rb.precios), preciosDe(rc.precios)];
       for (const campo of Object.keys(pb_)) {
         if (pb_[campo] == null) continue;
-        expect(tieneCentavosValidos(pc_[campo]!)).toBe(true);
-        expect(pc_[campo]).toBe(centavos(pb_[campo]! * factor));
+        expect(Number.isInteger(pc_[campo])).toBe(true);
+        expect(pc_[campo]).toBe(Math.round(pb_[campo]! * factor));
       }
     }
 
     const brackets = await prisma.foodPackagePrice.findMany({ where: { package: { priceListId: clon.id } } });
     expect(brackets.length).toBeGreaterThan(0);
-    expect(brackets.every((b) => tieneCentavosValidos(b.pricePerPerson))).toBe(true);
+    expect(brackets.every((b) => Number.isInteger(b.pricePerPerson))).toBe(true);
 
     const addOns = await prisma.addOn.findMany({ where: { priceListId: clon.id } });
-    expect(addOns.every((a) => tieneCentavosValidos(a.price))).toBe(true);
+    expect(addOns.every((a) => Number.isInteger(a.price))).toBe(true);
   });
 
   it('clonar copia también los brackets de cada paquete', async () => {
@@ -224,7 +222,7 @@ describe('catálogos', () => {
       where: { priceListId_eventTypeId: { priceListId: clon.id, eventTypeId: boda.id } },
     });
     expect(djBase.price).toBe(2950);
-    expect(djClon.price).toBe(3186); // 2950 × 1.08, exacto
+    expect(djClon.price).toBe(3186); // Math.round(2950 × 1.08)
 
     // Y viaja el renglón de CADA tipo de evento que lo ofrece, ni uno más.
     expect(await prisma.djHoraExtraPrice.count({ where: { priceListId: clon.id } })).toBe(
@@ -258,8 +256,8 @@ describe('catálogos', () => {
     expect(creados_.map((a) => a.price)).toEqual(precios);
   });
 
-  it('el incremento del DJ queda al centavo', async () => {
-    // 2950 × 1.073 = 3165.35: desde el 17-dic-2026 se guarda así, no 3165.
+  it('el incremento del DJ queda en pesos enteros', async () => {
+    // 2950 × 1.073 = 3165.35 → 3165: el incremento general no inventa centavos.
     const PCT = 7.3;
     const { base, clon } = await clonDelActivo('CLON-DJ-FRACCION', 2085, PCT);
     const factor = 1 + PCT / 100;
@@ -271,8 +269,8 @@ describe('catálogos', () => {
     expect(djClon).toHaveLength(djBase.length);
     expect(djClon.length).toBeGreaterThan(0);
     for (const [i, d] of djClon.entries()) {
-      expect(tieneCentavosValidos(d.price)).toBe(true);
-      expect(d.price).toBe(centavos(djBase[i]!.price * factor));
+      expect(Number.isInteger(d.price)).toBe(true);
+      expect(d.price).toBe(Math.round(djBase[i]!.price * factor));
     }
   });
 
@@ -387,7 +385,7 @@ describe('catálogos HTTP', () => {
     // exactamente cómo se edita el catálogo equivocado.
     const rb = await prisma.rentalPrice.findFirstOrThrow({ where: { priceListId: base.id }, orderBy: { id: 'asc' } });
     const rc = c.renta.find((r) => r.spaceId === rb.spaceId && r.min === rb.min && r.tipo === rb.tipo);
-    expect(rc?.precios.sabado).toBe(centavos(preciosDe(rb.precios).sabado! * 1.1));
+    expect(rc?.precios.sabado).toBe(Math.round(preciosDe(rb.precios).sabado! * 1.1));
     expect(c.columnasRenta.map((x) => x.clave)).toEqual(['viernes', 'viernesEspecial', 'sabado', 'domAJue']);
 
     expect(c.paquetes.length).toBeGreaterThan(0);

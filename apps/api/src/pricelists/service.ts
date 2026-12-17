@@ -25,14 +25,14 @@ export const clonarCatalogoSchema = z.object({
  * El porcentaje se aplica en UN solo lugar: renta, servicios y alimentos usan la
  * misma regla, y cuatro copias de la fórmula divergen a la primera corrección.
  *
- * Redondea a centavos (17-dic-2026): hasta entonces las columnas de precio eran
- * enteros de pesos y aquí se redondeaba a pesos (`Math.round`), porque Prisma
- * TRUNCA un flotante en una columna `Int`. Ahora son `double precision` y el
- * catálogo lleva centavos: $3,165 + 5% da $3,323.25, no $3,323.
+ * Redondea a pesos enteros: un catálogo con incremento sale en pesos redondos
+ * ($3,165 + 5% = $3,323, no $3,323.25). Desde el 17-dic-2026 las columnas son
+ * `double precision` y se PUEDEN capturar centavos a mano en Admin → Catálogos,
+ * pero el incremento general no los inventa.
  */
 // Un precio "no aplica" (null) se queda así en el catálogo clonado.
 const conIncremento = <T extends number | null>(v: T, pct: number): T =>
-  (v == null ? v : centavos(v * (1 + pct / 100))) as T;
+  (v == null ? v : Math.round(v * (1 + pct / 100))) as T;
 
 /** Copia las columnas de renta (y su regla) de un catálogo a otro. */
 async function copiarColumnas(tx: Prisma.TransactionClient, de: string, a: string): Promise<void> {
