@@ -124,7 +124,7 @@ export function FacturacionPage() {
           <h1 className="mt-2 font-display text-4xl text-ink">Facturación</h1>
           <p className="mt-1 max-w-2xl text-sm text-charcoal-soft">
             Lo facturado y lo pendiente de facturar del mes. Cada pago se factura por sí solo. El efectivo no se factura y no
-            aparece aquí.
+            aparece aquí; el depósito en ventanilla sí se factura, con clave 01.
           </p>
         </div>
         <nav className="flex items-center gap-1 rounded-full border border-ink/15 bg-white/70 p-1" aria-label="Mes">

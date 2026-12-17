@@ -379,6 +379,12 @@ apartadas. Es lo que se concilia contra el banco y contra la caja.
 `folio: null` (`folioTexto: "sin folio"`) = un depósito o abono registrado antes de que
 existiera el folio; nada se renumeró.
 
+**Ojo con dos "depósitos" distintos (17-dic-2026):** `tipo: "deposito"` es un **depósito a
+cuenta del banquetero** (un `PagoBanquetero`). `metodo: "deposito"` (o `forma: "deposito"` en
+`formas`) es la **forma de pago** "depósito en ventanilla": efectivo que el cliente depositó en
+el banco. Pueden venir juntos en la misma fila (un banquetero que depositó en ventanilla) y no
+significan lo mismo. `tipo` no se renombró para no romper al BI.
+
 ### `GET /api/bi/cargos`
 
 Lo cargado al evento en el punto de venta **después de contratar**. Cada renglón trae
@@ -489,9 +495,14 @@ el nombre del banquetero y, si salió de un depósito, `depositoFolio`.
 
 ### Formas de pago
 
-`metodo` es uno de `efectivo`, `cheque`, `transferencia`, `tarjetaDebito`,
+`metodo` es uno de `efectivo`, `cheque`, `transferencia`, `deposito`, `tarjetaDebito`,
 `tarjetaCredito`, `mixto` (pago dividido) o `tarjeta` (pagos viejos, de antes de separar
-débito y crédito). `formas` trae siempre las partes, que suman `monto`: un pago de una sola
+débito y crédito). La lista con nombres, clave SAT y si se factura viene en
+`/catalogos.formasPago`: conviene leerla de ahí y no tenerla escrita a mano.
+
+`deposito` (desde el 17-dic-2026) es **efectivo depositado en ventanilla del banco**. Para el
+SAT es efectivo (clave `01`), pero **sí se factura**, a diferencia del efectivo en caja. No es
+el `tipo: "deposito"` de `/ingresos` (depósito a cuenta del banquetero). `formas` trae siempre las partes, que suman `monto`: un pago de una sola
 forma trae una parte. Un pago que salió de un depósito dividido viene `mixto` con una sola
 parte `mixto`: el detalle por forma vive en el depósito (en `/ingresos`).
 
@@ -643,6 +654,10 @@ Los valores fijos de las demás rutas, para traducir sin adivinar. Sin rango ni 
 `tiposIngreso`, `destinosDevolucion` y `tiposCambio`. `/eventos` además trae `salones` (los
 nombres de `espacios`, en el mismo orden).
 
+- `formasPago` (desde el 17-dic-2026): `[{ clave, nombre, claveSat, seFactura }]`, en el orden
+  del selector de la app. Es la misma fuente con la que la app factura: `seFactura: false` solo
+  en `efectivo`. `metodo` además puede traer `mixto` y `tarjeta` (ver *Formas de pago*).
+
 Y el catálogo de lo que se vende, **tal como lo tiene la hacienda** (todos los años):
 
 - `catalogos`: `[{ id, nombre, anio, activo, capillaSabado, ivaRate }]`. Cada evento se queda con
@@ -719,6 +734,10 @@ Reglas (Fernando, 16 y 30-oct-2026):
   meses pasados solo salen si un admin los desbloqueó.
 - **El efectivo no se factura.** De un pago mixto se factura solo lo que no es efectivo
   (`montoFacturable`). Los pagos 100% en efectivo no se listan.
+- **El depósito en ventanilla (`deposito`) sí se factura**, con forma de pago SAT `01`
+  (Efectivo) (17-dic-2026). Un pago dividido en depósito + efectivo factura solo la parte del
+  depósito, y su forma es `01` aunque el efectivo fuera mayor. `seFactura` y `claveSat` de cada
+  forma vienen en `/catalogos.formasPago`.
 - **Receptor:** el cliente si el evento pidió factura y sus datos fiscales están completos; si
   no, **público en general** (RFC `XAXX010101000`), pago por pago. `pidioFactura: true` con
   `receptor.tipo: "publicoGeneral"` = pidió factura pero le faltan datos (`faltantes`):

@@ -155,6 +155,23 @@ describe('facturar un pago', () => {
     expect(emitidos).toHaveLength(0);
   });
 
+  it('el depósito en ventanilla sí se factura con clave 01; de depósito + efectivo, solo el depósito (17-dic-2026)', async () => {
+    const q = await nuevoEvento(true);
+    const solo = await pagar(q.id, '2042-09-16', [{ forma: 'deposito', monto: 12_000 }]);
+    expect(solo.metodo).toBe('deposito');
+    await facturarPago(prisma, solo.id, opciones(AHORA));
+    expect(emitidos[0]).toMatchObject({ total: 12_000, formaPago: '01' });
+
+    const mixto = await pagar(q.id, '2042-09-16', [
+      { forma: 'efectivo', monto: 8_000 },
+      { forma: 'deposito', monto: 2_000 },
+    ]);
+    const r = await facturarPago(prisma, mixto.id, opciones(AHORA));
+    expect(r.monto).toBe(2_000);
+    // El efectivo era mayor, pero no se factura: la forma es la del depósito.
+    expect(emitidos[1]).toMatchObject({ total: 2_000, formaPago: '01' });
+  });
+
   it('si el PAC la rechaza, el pago no se sella y el error dice por qué', async () => {
     const q = await nuevoEvento(true);
     const p = await pagar(q.id, '2042-09-17', [{ forma: 'transferencia', monto: 20_000 }]);

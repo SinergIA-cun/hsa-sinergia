@@ -24,6 +24,7 @@ import { registrarFacturaDeLaApp } from './sincronizar.js';
  * Facturar pagos con el PAC (Facturador.com). Reglas (Fernando, 16 y 30-oct-2026):
  *  - Cada pago se factura por separado, en el mes en que entró (el candado).
  *  - El efectivo no se factura; de un pago mixto, solo las partes que no son efectivo.
+ *    El depósito en ventanilla sí se factura, con clave 01 (17-dic-2026).
  *  - Si el evento pidió factura y el cliente tiene sus datos completos, a él;
  *    si no, a público en general, pago por pago.
  * Se factura desde el pago (botón "Facturar") o desde el BI, uno, varios o todos
