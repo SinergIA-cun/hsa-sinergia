@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { cfdiDePago, desglosarIva, formaPagoSat, informacionGlobalDiaria, partesFacturables, receptorPublicoGeneral } from './cfdi.js';
+import { catalogoFormasPago, cfdiDePago, desglosarIva, formaPagoSat, informacionGlobalDiaria, partesFacturables, receptorPublicoGeneral } from './cfdi.js';
 
 const emisor = { rfc: 'GOYA780416GM0', nombre: 'EMPRESA DEMOSTRACION', regimenFiscal: '612', codigoPostal: '77500' };
 const receptor = { rfc: 'EKU9003173C9', nombre: 'ESCUELA KEMPER URGATE', regimenFiscal: '601', codigoPostal: '06370', usoCfdi: 'G03' };
@@ -53,6 +53,39 @@ describe('público en general y partes facturables', () => {
     expect(r.monto).toBe(6_500.5);
     expect(r.partes.map((p) => p.forma)).toEqual(['transferencia', 'tarjetaDebito']);
     expect(partesFacturables([{ forma: 'efectivo', monto: 1_000 }]).monto).toBe(0);
+  });
+
+  it('el depósito en ventanilla sí se factura, con clave 01 (17-dic-2026)', () => {
+    expect(formaPagoSat([{ forma: 'deposito', monto: 1_000 }])).toBe('01');
+    expect(partesFacturables([{ forma: 'deposito', monto: 1_000 }])).toEqual({ partes: [{ forma: 'deposito', monto: 1_000 }], monto: 1_000 });
+  });
+
+  it('depósito + efectivo: solo se factura el depósito, con 01, aunque el efectivo sea mayor', () => {
+    const { partes, monto } = partesFacturables([
+      { forma: 'efectivo', monto: 8_000 },
+      { forma: 'deposito', monto: 2_000.25 },
+    ]);
+    expect(monto).toBe(2_000.25);
+    expect(partes.map((p) => p.forma)).toEqual(['deposito']);
+    expect(formaPagoSat(partes)).toBe('01');
+    const c = cfdiDePago({ emisor, receptor, concepto, montoConIva: monto, partes, fecha: '2026-12-17T10:00:00', ivaRate: 0.16, serie: 'Sin Serie' });
+    expect(c).toMatchObject({ formaPago: '01', total: 2_000.25 });
+  });
+
+  it('el catálogo para el BI trae el depósito con su clave SAT y que sí se factura', () => {
+    const cat = catalogoFormasPago();
+    expect(cat.map((f) => f.clave)).toEqual(['efectivo', 'cheque', 'transferencia', 'deposito', 'tarjetaDebito', 'tarjetaCredito']);
+    expect(cat.find((f) => f.clave === 'deposito')).toEqual({ clave: 'deposito', nombre: 'Depósito', claveSat: '01', seFactura: true });
+    expect(cat.find((f) => f.clave === 'efectivo')).toMatchObject({ claveSat: '01', seFactura: false });
+    expect(cat.filter((f) => !f.seFactura).map((f) => f.clave)).toEqual(['efectivo']);
+  });
+
+  it('depósito + transferencia: la forma es la de la parte más grande', () => {
+    const { partes } = partesFacturables([
+      { forma: 'deposito', monto: 3_000 },
+      { forma: 'transferencia', monto: 7_000 },
+    ]);
+    expect(formaPagoSat(partes)).toBe('03');
   });
 
   it('a público en general lleva el RFC genérico, régimen 616, uso S01 y la información global del día', () => {

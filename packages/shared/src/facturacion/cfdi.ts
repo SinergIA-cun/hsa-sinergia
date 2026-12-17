@@ -1,4 +1,4 @@
-import type { FormaPago } from '../pagos/formas.js';
+import { FORMAS_PAGO, FORMA_PAGO_LABEL, type FormaPago } from '../pagos/formas.js';
 
 // El CFDI 4.0 de un pago, en el JSON que pide la API de Emisión de Facturador.com
 // (apidocs.facturador.com → CFDI 4.0 → Factura). Es una factura de ingreso (I)
@@ -37,6 +37,10 @@ export const FORMA_PAGO_SAT: Record<FormaPago | 'tarjeta', string> = {
   efectivo: '01',
   cheque: '02',
   transferencia: '03',
+  // Efectivo depositado en ventanilla del banco: para el SAT sigue siendo
+  // efectivo (01), pero a diferencia del efectivo en caja SÍ se factura
+  // (Fernando, 17-dic-2026).
+  deposito: '01',
   tarjetaCredito: '04',
   tarjetaDebito: '28',
   // Pagos viejos que solo dicen "tarjeta": se tratan como crédito.
@@ -65,18 +69,40 @@ export function informacionGlobalDiaria(fechaLocal: string): { periodicidad: str
   return { periodicidad: '01', meses: fechaLocal.slice(5, 7), año: fechaLocal.slice(0, 4) };
 }
 
+/** ¿Esta forma de pago se factura? Solo el efectivo en caja no (16-oct-2026). */
+export function formaSeFactura(forma: string): boolean {
+  return forma !== 'efectivo';
+}
+
+/**
+ * Las formas de pago para quien lee los datos de fuera (el BI): clave, nombre,
+ * clave SAT y si se factura, todo de aquí para que nadie la escriba a mano
+ * (17-dic-2026). En el orden del selector.
+ */
+export function catalogoFormasPago(): { clave: FormaPago; nombre: string; claveSat: string; seFactura: boolean }[] {
+  return FORMAS_PAGO.map((clave) => ({
+    clave,
+    nombre: FORMA_PAGO_LABEL[clave],
+    claveSat: FORMA_PAGO_SAT[clave],
+    seFactura: formaSeFactura(clave),
+  }));
+}
+
 /**
  * Lo que se factura de un pago: todo menos el efectivo (16-oct y 30-oct-2026).
- * Un pago mixto solo factura sus partes que no son efectivo.
+ * Un pago mixto solo factura sus partes que no son efectivo. El depósito en
+ * ventanilla lleva clave 01 pero no es "efectivo" aquí: se factura (17-dic-2026).
  */
 export function partesFacturables<T extends { forma: string; monto: number }>(partes: readonly T[]): { partes: T[]; monto: number } {
-  const facturables = partes.filter((p) => p.forma !== 'efectivo' && p.monto > 0);
+  const facturables = partes.filter((p) => formaSeFactura(p.forma) && p.monto > 0);
   return { partes: facturables, monto: r2(facturables.reduce((s, p) => s + p.monto, 0)) };
 }
 
 /**
  * La forma de pago del CFDI. Un pago dividido (débito + crédito) se factura con
  * la forma de la parte más grande, que es la regla del SAT para PUE con varias formas.
+ * Recibe las partes ya filtradas por `partesFacturables`: en depósito + efectivo
+ * solo queda el depósito, y sale 01 aunque el efectivo fuera mayor.
  */
 export function formaPagoSat(partes: { forma: string; monto: number }[]): string {
   const mayor = [...partes].sort((a, b) => b.monto - a.monto)[0];

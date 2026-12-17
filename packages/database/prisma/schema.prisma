@@ -46,10 +46,13 @@ enum QuoteStatus {
 
 /// Cómo entró el dinero. `tarjeta` es de antes de separar débito y crédito: se
 /// conserva en los pagos viejos y ya no se ofrece. `mixto` = pago dividido en
-/// varias formas; el detalle vive en la columna `formas` del pago.
+/// varias formas; el detalle vive en la columna `formas` del pago. `deposito` =
+/// efectivo depositado en ventanilla del banco: se factura con clave SAT 01
+/// (17-dic-2026).
 enum PaymentMethod {
   efectivo
   transferencia
+  deposito
   tarjeta
   cheque
   tarjetaDebito

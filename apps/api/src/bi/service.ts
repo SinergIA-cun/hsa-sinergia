@@ -1,5 +1,5 @@
 import type { PrismaClient } from '@hsa/database';
-import { TIPO_PROFESIONAL, comisionDelEvento, comisionDeRenglon, normalizaTexto, type TipoProfesional } from '@hsa/shared';
+import { TIPO_PROFESIONAL, catalogoFormasPago, comisionDelEvento, comisionDeRenglon, normalizaTexto, type TipoProfesional } from '@hsa/shared';
 import { resumenCancelacion } from '../quotes/ciclo.js';
 import {
   restarDinero,
@@ -895,6 +895,10 @@ export async function biCatalogos(db: PrismaClient) {
     // Las etiquetas del BI. `complemento` ya no se usa (5-oct-2026).
     conceptosPago: ['anticipo', 'aCuenta', 'finiquito'],
     destinosPago: ['evento', 'cargos', 'banquete'],
+    // Desde el 17-dic-2026 (al agregar `deposito`): las formas de pago con su clave
+    // SAT y si se facturan, de la misma fuente que la app. `metodo` además puede
+    // traer `tarjeta` (pagos viejos) y `mixto` (pago dividido; ver `formas`).
+    formasPago: catalogoFormasPago(),
     productosCargo: Object.values(PRODUCTO_INFO).map((p) => ({
       producto: p.producto,
       nombre: p.nombre,

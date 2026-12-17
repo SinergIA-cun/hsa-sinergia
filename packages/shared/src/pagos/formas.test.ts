@@ -8,6 +8,10 @@ import {
   letraDeAplicacion,
   FormasPagoError,
   formasSinNotas,
+  FORMAS_PAGO,
+  METODOS_PAGO,
+  FORMA_PAGO_LABEL,
+  metodoCapturaSchema,
 } from './formas.js';
 
 describe('resolverFormasPago', () => {
@@ -115,5 +119,31 @@ describe('notas por parte y formas repetidas', () => {
   it('al cliente le llegan las partes sin notas', () => {
     expect(formasSinNotas([{ forma: 'transferencia', monto: 6_000, nota: 'pagó la tía' }])).toEqual([{ forma: 'transferencia', monto: 6_000 }]);
     expect(formasSinNotas(null)).toBeNull();
+  });
+});
+
+describe('depósito en ventanilla (17-dic-2026)', () => {
+  it('se captura como una forma más y sale en el selector junto a transferencia', () => {
+    expect(FORMAS_PAGO.indexOf('deposito')).toBe(FORMAS_PAGO.indexOf('transferencia') + 1);
+    expect(metodoCapturaSchema.safeParse('deposito').success).toBe(true);
+    expect(resolverFormasPago({ monto: 2_500.5, metodo: 'deposito' })).toEqual({
+      metodo: 'deposito',
+      formas: [{ forma: 'deposito', monto: 2_500.5 }],
+    });
+  });
+
+  it('dividido con efectivo es mixto y se describe con su etiqueta', () => {
+    const formas = [
+      { forma: 'deposito' as const, monto: 7_000, nota: 'ventanilla' },
+      { forma: 'efectivo' as const, monto: 3_000 },
+    ];
+    const r = resolverFormasPago({ monto: 10_000, formas });
+    expect(r.metodo).toBe('mixto');
+    expect(describirFormasPago({ monto: 10_000, ...r })).toBe('Depósito $7,000 (ventanilla) · Efectivo $3,000');
+    expect(describirFormasPago({ monto: 500, metodo: 'deposito', formas: null })).toBe('Depósito');
+  });
+
+  it('toda forma tiene etiqueta: si falta, el recibo imprimiría la clave cruda', () => {
+    for (const m of METODOS_PAGO) expect(FORMA_PAGO_LABEL[m]).toBeTruthy();
   });
 });
