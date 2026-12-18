@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { tieneCentavosValidos } from '@hsa/shared';
 import { Plus, Save, Trash2 } from 'lucide-react';
 import { Button, Field, MoneyInput, SelectInput, TextInput } from '../../ui.tsx';
 import type { FoodPackageBracket, PaqueteCatalogo } from '../../../lib/types.ts';
@@ -65,7 +66,7 @@ function aBrackets(bs: BracketBorrador[]): FoodPackageBracket[] | null {
     const max = b.max.trim() === '' ? null : Number(b.max);
     if (b.min.trim() === '' || !Number.isInteger(min) || min < 1) return null;
     if (max !== null && (!Number.isInteger(max) || max < min)) return null;
-    if (b.pricePerPerson.trim() === '' || !Number.isInteger(precio) || precio < 0) return null;
+    if (b.pricePerPerson.trim() === '' || !tieneCentavosValidos(precio) || precio < 0) return null;
     out.push({ min, max, pricePerPerson: precio });
   }
   return out.length > 0 ? out : null;
@@ -183,7 +184,7 @@ function PaqueteEditor({
     }
     if (!numeros) {
       setInvalido(
-        'Revisa los rangos: mínimo desde 1, tope vacío solo en el último, y precio en pesos enteros.',
+        'Revisa los rangos: mínimo desde 1, tope vacío solo en el último, y precio con a lo más dos decimales.',
       );
       return;
     }
@@ -299,7 +300,6 @@ function BracketsTabla({
               </td>
               <td className="py-1 pr-2">
                 <MoneyInput
-                enteros
                   aria-label={`Rango ${i + 1} precio por persona`}
                   className="w-28 px-2 py-1 text-sm"
                   value={b.pricePerPerson}

@@ -34,8 +34,10 @@ final), y va con **otra llave**, `BI_IMPORT_API_KEY`. La de lectura no la abre (
 Todo el dinero que se mueve —pagos, cargos del punto de venta, depósitos y abonos de
 banqueteros, devoluciones, y los totales del evento (`total`, `renta.total`,
 `otros.total`, `pagado`, `saldo`)— viaja en **pesos con a lo más dos decimales**
-(`7850.5` = $7,850.50). Antes eran siempre enteros. El catálogo (rentas, paquetes,
-servicios, DJ) sigue en pesos enteros.
+(`7850.5` = $7,850.50). Antes eran siempre enteros. **Desde el 17-dic-2026 también el
+catálogo** (`/catalogos`: `capillaSabado`, `servicios[].precio`,
+`paquetesAlimentos[].precios[].precioPorPersona`, y las rentas y el DJ que salen en los
+renglones) puede traer centavos; antes iba en pesos enteros.
 
 Al **importar** también se aceptan centavos; con más de dos decimales el renglón se
 rechaza. Para comparar montos, hacerlo al centavo (redondear a 2 decimales), no con
@@ -326,11 +328,21 @@ Real, de `GET /api/bi/pagos?desde=2026-08-01&hasta=2026-08-31`:
             "facturable": true,
             "motivoFactura": null,
             "facturadoAt": null,
-            "facturaUuid": null
+            "facturaUuid": null,
+            "facturaNumero": null,
+            "facturaCancelada": null
         }
     ]
 }
 ```
+
+**Número de factura (desde el 17-dic-2026).** `facturaNumero` es la serie y el folio de la
+factura del pago, como `"A-123"` (o solo `"123"` si no tiene serie): es lo que va en la columna
+FACTURA. `facturaCancelada` es `true` si el PAC dice que se canceló (mostrarla como cancelada,
+no como vigente). Los dos vienen `null` mientras no se conoce la factura: pago sin facturar,
+sellado a mano sin su UUID, o una factura que la revisión del PAC todavía no trae. Las que timbra
+la app traen el número al momento. Se calculan al leer: no generan un cambio en `/cambios`, así
+que conviene volver a leer el pago (o el mes en `/facturacion/pagos`) para ver el número.
 
 `facturable: false` viene siempre acompañado de `motivoFactura` con el texto exacto que ve la
 persona en la app: `"El pago está anulado."`, `"Ya se facturó este pago."` o
@@ -378,6 +390,12 @@ apartadas. Es lo que se concilia contra el banco y contra la caja.
 
 `folio: null` (`folioTexto: "sin folio"`) = un depósito o abono registrado antes de que
 existiera el folio; nada se renumeró.
+
+**Ojo con dos "depósitos" distintos (17-dic-2026):** `tipo: "deposito"` es un **depósito a
+cuenta del banquetero** (un `PagoBanquetero`). `metodo: "deposito"` (o `forma: "deposito"` en
+`formas`) es la **forma de pago** "depósito en ventanilla": efectivo que el cliente depositó en
+el banco. Pueden venir juntos en la misma fila (un banquetero que depositó en ventanilla) y no
+significan lo mismo. `tipo` no se renombró para no romper al BI.
 
 ### `GET /api/bi/cargos`
 
@@ -489,9 +507,14 @@ el nombre del banquetero y, si salió de un depósito, `depositoFolio`.
 
 ### Formas de pago
 
-`metodo` es uno de `efectivo`, `cheque`, `transferencia`, `tarjetaDebito`,
+`metodo` es uno de `efectivo`, `cheque`, `transferencia`, `deposito`, `tarjetaDebito`,
 `tarjetaCredito`, `mixto` (pago dividido) o `tarjeta` (pagos viejos, de antes de separar
-débito y crédito). `formas` trae siempre las partes, que suman `monto`: un pago de una sola
+débito y crédito). La lista con nombres, clave SAT y si se factura viene en
+`/catalogos.formasPago`: conviene leerla de ahí y no tenerla escrita a mano.
+
+`deposito` (desde el 17-dic-2026) es **efectivo depositado en ventanilla del banco**. Para el
+SAT es efectivo (clave `01`), pero **sí se factura**, a diferencia del efectivo en caja. No es
+el `tipo: "deposito"` de `/ingresos` (depósito a cuenta del banquetero). `formas` trae siempre las partes, que suman `monto`: un pago de una sola
 forma trae una parte. Un pago que salió de un depósito dividido viene `mixto` con una sola
 parte `mixto`: el detalle por forma vive en el depósito (en `/ingresos`).
 
@@ -643,6 +666,10 @@ Los valores fijos de las demás rutas, para traducir sin adivinar. Sin rango ni 
 `tiposIngreso`, `destinosDevolucion` y `tiposCambio`. `/eventos` además trae `salones` (los
 nombres de `espacios`, en el mismo orden).
 
+- `formasPago` (desde el 17-dic-2026): `[{ clave, nombre, claveSat, seFactura }]`, en el orden
+  del selector de la app. Es la misma fuente con la que la app factura: `seFactura: false` solo
+  en `efectivo`. `metodo` además puede traer `mixto` y `tarjeta` (ver *Formas de pago*).
+
 Y el catálogo de lo que se vende, **tal como lo tiene la hacienda** (todos los años):
 
 - `catalogos`: `[{ id, nombre, anio, activo, capillaSabado, ivaRate }]`. Cada evento se queda con
@@ -719,6 +746,10 @@ Reglas (Fernando, 16 y 30-oct-2026):
   meses pasados solo salen si un admin los desbloqueó.
 - **El efectivo no se factura.** De un pago mixto se factura solo lo que no es efectivo
   (`montoFacturable`). Los pagos 100% en efectivo no se listan.
+- **El depósito en ventanilla (`deposito`) sí se factura**, con forma de pago SAT `01`
+  (Efectivo) (17-dic-2026). Un pago dividido en depósito + efectivo factura solo la parte del
+  depósito, y su forma es `01` aunque el efectivo fuera mayor. `seFactura` y `claveSat` de cada
+  forma vienen en `/catalogos.formasPago`.
 - **Receptor:** el cliente si el evento pidió factura y sus datos fiscales están completos; si
   no, **público en general** (RFC `XAXX010101000`), pago por pago. `pidioFactura: true` con
   `receptor.tipo: "publicoGeneral"` = pidió factura pero le faltan datos (`faltantes`):
@@ -739,14 +770,18 @@ Reglas (Fernando, 16 y 30-oct-2026):
         "formas": [{ "forma": "efectivo", "monto": 5000 }, { "forma": "transferencia", "monto": 15000 }],
         "receptor": { "tipo": "cliente", "rfc": "EKU9003173C9", "nombre": "ESCUELA KEMPER URGATE" },
         "pidioFactura": true, "faltantes": [],
-        "facturaUuid": null, "facturadoAt": null, "motivo": null
+        "facturaUuid": null, "facturaNumero": null, "facturaCancelada": null,
+        "facturadoAt": null, "motivo": null
       }
     ]
   },
-  "facturados": { "cantidad": 3, "pagos": [ "… mismas columnas, con facturaUuid y facturadoAt …" ] },
+  "facturados": { "cantidad": 3, "pagos": [ "… mismas columnas, con facturaUuid, facturaNumero y facturadoAt …" ] },
   "noSeFacturan": [ "… mismas columnas, con motivo …" ]
 }
 ```
+
+`facturaNumero` (`"A-123"`) y `facturaCancelada`: como en `/pagos` (desde el 17-dic-2026);
+`null` hasta que se conoce la factura.
 
 ### `GET /api/bi/facturacion/facturas` — las facturas tal como las tiene el PAC (desde el 26-nov-2026)
 
@@ -809,7 +844,8 @@ Responde cuando termina (puede tardar unos segundos por factura):
   "fallidos": 1,
   "resultados": [
     { "pagoId": "cm…", "ok": true, "folioTexto": "I-5501", "uuid": "…", "monto": 15000,
-      "receptor": { "tipo": "cliente", "rfc": "…", "nombre": "…" }, "correo": "enviado" },
+      "receptor": { "tipo": "cliente", "rfc": "…", "nombre": "…" }, "correo": "enviado",
+      "facturaNumero": "A-12", "facturaCancelada": false },
     { "pagoId": "cm…", "ok": false, "error": "Pago en efectivo: no se factura." }
   ]
 }
@@ -818,7 +854,9 @@ Responde cuando termina (puede tardar unos segundos por factura):
 `correo`: `enviado`, `sinCorreo` (público en general o el cliente no tiene correo), `sinSmtp`, o
 `error: …` (la factura sí quedó hecha). Un pago que falla no detiene a los demás. Cada factura
 queda en la bitácora del evento ("… desde el BI") y sale en `/cambios` como `factura`; el pago
-trae `facturadoAt` y su `facturaUuid`. **No existe** la factura automática a fin de mes: se
+trae `facturadoAt` y su `facturaUuid`. `facturaNumero` (desde el 17-dic-2026) es la serie y el
+folio que puso el PAC, leídos del XML timbrado; si no se pudieron leer viene `null` y aparece en
+`/pagos` y `/facturacion/pagos` después de la siguiente revisión del PAC. **No existe** la factura automática a fin de mes: se
 factura cuando alguien lo pide.
 
 ### `GET /api/bi/apartados`

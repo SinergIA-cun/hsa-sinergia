@@ -13,9 +13,8 @@ import { z } from 'zod';
  * 2. Toda suma o resta de montos se hace en centavos ENTEROS (`sumarDinero`,
  *    `restarDinero`): así un saldo que debe dar cero da cero, y no 5e-14.
  *
- * El catálogo (rentas, paquetes, servicios) sigue en pesos enteros; lo que lleva
- * centavos es el dinero que se mueve: pagos, cargos, depósitos, devoluciones y
- * los totales del evento.
+ * Desde el 17-dic-2026 el catálogo (rentas, paquetes, servicios, DJ, capilla)
+ * también lleva centavos: antes iba en pesos enteros por regla.
  */
 
 /** Redondea a centavos (medio centavo hacia arriba). `-0` sale como `0`. */

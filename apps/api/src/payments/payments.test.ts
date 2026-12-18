@@ -526,6 +526,71 @@ describe('marcar facturado', () => {
   });
 });
 
+describe('capturar después el UUID de un pago sellado sin él (17-dic-2026)', () => {
+  const url = (quoteId: string, paymentId: string) => `/api/quotes/${quoteId}/payments/${paymentId}/factura-uuid`;
+  const espejos: string[] = [];
+  afterAll(async () => {
+    await prisma.facturaPac.deleteMany({ where: { uuid: { in: espejos } } });
+  });
+
+  async function selladoSinUuid() {
+    const ids = await crearPagoDePrueba();
+    const res = await app.inject({ method: 'POST', url: `/api/quotes/${ids.quoteId}/payments/${ids.paymentId}/facturado`, cookies: await adminAuthCookie(), payload: {} });
+    expect(res.statusCode).toBe(200);
+    return ids;
+  }
+
+  it('lo guarda en mayúsculas, queda en la bitácora y toma el número de la factura del PAC', async () => {
+    const { quoteId, paymentId } = await selladoSinUuid();
+    const uuid = randomUUID().toUpperCase();
+    espejos.push(uuid);
+    await prisma.facturaPac.create({ data: { uuid, fecha: new Date(), serie: 'B', folio: '45', total: 1, origen: 'pac' } });
+
+    const res = await app.inject({ method: 'POST', url: url(quoteId, paymentId), cookies: await adminAuthCookie(), payload: { facturaUuid: uuid.toLowerCase() } });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ facturaUuid: uuid, facturaNumero: 'B-45', facturaCancelada: false });
+    const log = await prisma.activityLog.findFirst({ where: { quoteId, tipo: 'factura', descripcion: { contains: 'Folio fiscal capturado' } } });
+    expect(log?.descripcion).toContain(uuid);
+    const detalle = (await getQuote(prisma, quoteId, actor))!;
+    expect(detalle.payments.find((x) => x.id === paymentId)).toMatchObject({ facturaNumero: 'B-45', facturaCancelada: false });
+  });
+
+  it('sin la factura en el espejo del PAC, el número queda null hasta la revisión', async () => {
+    const { quoteId, paymentId } = await selladoSinUuid();
+    const res = await app.inject({ method: 'POST', url: url(quoteId, paymentId), cookies: await adminAuthCookie(), payload: { facturaUuid: randomUUID() } });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ facturaNumero: null, facturaCancelada: null });
+  });
+
+  it('rechaza un UUID mal formado, un pago sin sellar, uno que ya tiene UUID y un UUID de otro pago', async () => {
+    const cookies = await adminAuthCookie();
+    const a = await selladoSinUuid();
+    expect((await app.inject({ method: 'POST', url: url(a.quoteId, a.paymentId), cookies, payload: { facturaUuid: 'no-es-un-uuid' } })).statusCode).toBe(400);
+    expect((await app.inject({ method: 'POST', url: url(a.quoteId, a.paymentId), cookies, payload: { facturaUuid: null } })).statusCode).toBe(400);
+
+    const sinSellar = await crearPagoDePrueba();
+    const r1 = await app.inject({ method: 'POST', url: url(sinSellar.quoteId, sinSellar.paymentId), cookies, payload: { facturaUuid: randomUUID() } });
+    expect(r1.statusCode).toBe(409);
+
+    const uuid = randomUUID();
+    expect((await app.inject({ method: 'POST', url: url(a.quoteId, a.paymentId), cookies, payload: { facturaUuid: uuid } })).statusCode).toBe(200);
+    // Ya tiene: no se reescribe por aquí.
+    expect((await app.inject({ method: 'POST', url: url(a.quoteId, a.paymentId), cookies, payload: { facturaUuid: randomUUID() } })).statusCode).toBe(409);
+    // El mismo UUID en otro pago: una factura es de un solo pago.
+    const b = await selladoSinUuid();
+    const r2 = await app.inject({ method: 'POST', url: url(b.quoteId, b.paymentId), cookies, payload: { facturaUuid: uuid } });
+    expect(r2.statusCode).toBe(409);
+    expect((await prisma.payment.findUniqueOrThrow({ where: { id: b.paymentId } })).facturaUuid).toBeNull();
+  });
+
+  it('un vendedor no puede', async () => {
+    const { quoteId, paymentId } = await selladoSinUuid();
+    const res = await app.inject({ method: 'POST', url: url(quoteId, paymentId), cookies: await ventasAuthCookie(), payload: { facturaUuid: randomUUID() } });
+    expect(res.statusCode).toBe(403);
+    expect((await prisma.payment.findUniqueOrThrow({ where: { id: paymentId } })).facturaUuid).toBeNull();
+  });
+});
+
 describe('datos fiscales con una factura emitida', () => {
   /** Los seis campos que el formulario manda SIEMPRE, aunque no se toque ninguno. */
   const fiscalesSinCambio = {

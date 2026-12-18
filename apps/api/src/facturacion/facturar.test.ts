@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { prisma } from '@hsa/database';
 import { buildServer } from '../server.js';
 import { loadConfig } from '../config.js';
-import { createQuote, type Actor } from '../quotes/service.js';
+import { createQuote, getQuote, type Actor } from '../quotes/service.js';
 import { ServerStorage } from '../payments/storage.js';
 import { registerPayment } from '../payments/service.js';
 import { facturarPago, facturarVarios, mesActual, pagosDelMes, type ContextoFactura, type ProveedorFactura } from './facturar.js';
@@ -33,6 +33,10 @@ const clients: string[] = [];
 let emitidos: Record<string, unknown>[] = [];
 let correos: Mensaje[] = [];
 let rechazar = false;
+// Cómo responde el XML timbrado: con Serie y Folio, sin Folio, o fallando (17-dic-2026).
+let modoXml: 'ok' | 'sinFolio' | 'falla' = 'ok';
+// El folio que el PAC le pone a cada UUID, como el consecutivo de la serie.
+const folioDe = new Map<string, string>();
 // Cada factura timbrada también queda en `FacturaPac`: se borran al final.
 const timbrados: string[] = [];
 
@@ -43,9 +47,15 @@ const contexto: ContextoFactura = {
       if (rechazar) return { esValido: false, idComprobante: 0, uuid: null, subEstatusId: 0, descripcion: null, errores: [{ codigo: 'CFDI40147', mensaje: 'RFC del receptor' }] };
       const uuid = randomUUID().toUpperCase();
       timbrados.push(uuid);
+      folioDe.set(uuid, String(900 + timbrados.length));
       return { esValido: true, idComprobante: emitidos.length, uuid, subEstatusId: 1, descripcion: null, errores: null };
     },
-    xml: async () => '<cfdi:Comprobante/>',
+    // Los atributos en desorden, como puede venir del PAC.
+    xml: async (uuid) => {
+      if (modoXml === 'falla') throw new Error('el PAC no respondió');
+      if (modoXml === 'sinFolio') return '<cfdi:Comprobante Version="4.0" Serie="A" Total="1"></cfdi:Comprobante>';
+      return `<?xml version="1.0"?><cfdi:Comprobante Version="4.0" Folio="${folioDe.get(uuid)}" Total="1" Serie="A"></cfdi:Comprobante>`;
+    },
     pdf: async () => Buffer.from('%PDF-1.4'),
   },
   emisor: { rfc: 'AAA010101AAA', nombre: 'EMISOR DE PRUEBA', regimenFiscal: '601', codigoPostal: '53000' },
@@ -103,6 +113,7 @@ beforeEach(() => {
   emitidos = [];
   correos = [];
   rechazar = false;
+  modoXml = 'ok';
 });
 
 afterAll(async () => {
@@ -131,6 +142,12 @@ describe('facturar un pago', () => {
     expect(sellado.facturadoAt).not.toBeNull();
     expect(correos[0]!.to).toBe('facturas@ejemplo.mx');
     expect(correos[0]!.attachments!.map((a) => a.contentType)).toEqual(['application/xml', 'application/pdf']);
+    // El número de factura sale del XML timbrado y queda al momento en el espejo del PAC.
+    const folio = folioDe.get(r.uuid)!;
+    expect(r).toMatchObject({ facturaNumero: `A-${folio}`, facturaCancelada: false });
+    expect(await prisma.facturaPac.findUniqueOrThrow({ where: { uuid: r.uuid } })).toMatchObject({ serie: 'A', folio, origen: 'app' });
+    const detalle = (await getQuote(prisma, q.id, admin))!;
+    expect(detalle.payments.find((x) => x.id === p.id)).toMatchObject({ facturaNumero: `A-${folio}`, facturaCancelada: false });
     // Ya facturado: no se factura dos veces.
     await expect(facturarPago(prisma, p.id, opciones(AHORA))).rejects.toMatchObject({ status: 409 });
   });
@@ -148,11 +165,43 @@ describe('facturar un pago', () => {
     expect(correos).toHaveLength(0);
   });
 
+  it('si el XML no trae Folio o no se puede leer, la factura queda y el número es null', async () => {
+    for (const modo of ['sinFolio', 'falla'] as const) {
+      modoXml = modo;
+      const q = await nuevoEvento(false);
+      const p = await pagar(q.id, '2042-09-16', [{ forma: 'transferencia', monto: 10_000 }]);
+      const r = await facturarPago(prisma, p.id, opciones(AHORA));
+      expect(r.facturaNumero).toBeNull();
+      expect((await prisma.payment.findUniqueOrThrow({ where: { id: p.id } })).facturaUuid).toBe(r.uuid);
+      const espejo = await prisma.facturaPac.findUniqueOrThrow({ where: { uuid: r.uuid } });
+      expect(espejo).toMatchObject({ serie: 'A', folio: null });
+      const detalle = (await getQuote(prisma, q.id, admin))!;
+      expect(detalle.payments.find((x) => x.id === p.id)).toMatchObject({ facturaNumero: null, facturaCancelada: false });
+    }
+  });
+
   it('el efectivo no se factura y el PAC no se llama', async () => {
     const q = await nuevoEvento(true);
     const p = await pagar(q.id, '2042-09-16', [{ forma: 'efectivo', monto: 20_000 }]);
     await expect(facturarPago(prisma, p.id, opciones(AHORA))).rejects.toMatchObject({ status: 409, message: 'Pago en efectivo: no se factura.' });
     expect(emitidos).toHaveLength(0);
+  });
+
+  it('el depósito en ventanilla sí se factura con clave 01; de depósito + efectivo, solo el depósito (17-dic-2026)', async () => {
+    const q = await nuevoEvento(true);
+    const solo = await pagar(q.id, '2042-09-16', [{ forma: 'deposito', monto: 12_000 }]);
+    expect(solo.metodo).toBe('deposito');
+    await facturarPago(prisma, solo.id, opciones(AHORA));
+    expect(emitidos[0]).toMatchObject({ total: 12_000, formaPago: '01' });
+
+    const mixto = await pagar(q.id, '2042-09-16', [
+      { forma: 'efectivo', monto: 8_000 },
+      { forma: 'deposito', monto: 2_000 },
+    ]);
+    const r = await facturarPago(prisma, mixto.id, opciones(AHORA));
+    expect(r.monto).toBe(2_000);
+    // El efectivo era mayor, pero no se factura: la forma es la del depósito.
+    expect(emitidos[1]).toMatchObject({ total: 2_000, formaPago: '01' });
   });
 
   it('si el PAC la rechaza, el pago no se sella y el error dice por qué', async () => {
@@ -193,7 +242,11 @@ describe('los pendientes del mes y facturar varios', () => {
     expect(r).toMatchObject({ facturados: 2, fallidos: 1 });
     const despues = await pagosDelMes(prisma, '2042-09', AHORA);
     expect(despues.pendientes.pagos.some((x) => x.quoteId === q.id)).toBe(false);
-    expect(despues.facturados.pagos.filter((x) => x.quoteId === q.id)).toHaveLength(2);
+    const facturados = despues.facturados.pagos.filter((x) => x.quoteId === q.id);
+    expect(facturados).toHaveLength(2);
+    // Cada uno con su número, para la columna FACTURA del BI.
+    for (const f of facturados) expect(f.facturaNumero).toBe(`A-${folioDe.get(f.facturaUuid!)}`);
+    expect(despues.pendientes.pagos.every((x) => x.facturaNumero === null && x.facturaCancelada === null)).toBe(true);
   });
 
   it('por la ruta del BI: GET lista el mes en curso y POST todos: true factura los pendientes', async () => {
@@ -215,7 +268,15 @@ describe('los pendientes del mes y facturar varios', () => {
     expect(malo.statusCode).toBe(400);
     const todos = await app.inject({ method: 'POST', url: '/api/bi/facturacion/facturar', headers: { 'x-api-key': LLAVE_IMPORT }, payload: { todos: true } });
     expect(todos.statusCode).toBe(200);
-    expect(todos.json().resultados.some((x: { pagoId: string; ok: boolean }) => x.pagoId === p.id && x.ok)).toBe(true);
+    const delPago = todos.json().resultados.find((x: { pagoId: string; ok: boolean }) => x.pagoId === p.id && x.ok);
+    expect(delPago).toBeTruthy();
+    expect(delPago.facturaNumero).toMatch(/^A-\d+$/);
+    // Y el BI lo ve en el mes y en /pagos.
+    const mes = await app.inject({ method: 'GET', url: '/api/bi/facturacion/pagos', headers: { 'x-api-key': LLAVE_BI } });
+    const fila = mes.json().facturados.pagos.find((x: { pagoId: string }) => x.pagoId === p.id);
+    expect(fila).toMatchObject({ facturaNumero: delPago.facturaNumero, facturaCancelada: false });
+    const pagos = await app.inject({ method: 'GET', url: `/api/bi/pagos?ids=${q.id}`, headers: { 'x-api-key': LLAVE_BI } });
+    expect(pagos.json().datos.find((x: { id: string }) => x.id === p.id)).toMatchObject({ facturaNumero: delPago.facturaNumero, facturaCancelada: false });
     const log = await prisma.activityLog.findFirstOrThrow({ where: { quoteId: q.id, tipo: 'factura' } });
     expect(log.descripcion).toContain('desde el BI');
   });

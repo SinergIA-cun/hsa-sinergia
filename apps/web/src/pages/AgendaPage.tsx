@@ -12,7 +12,7 @@ import {
   type DragEndEvent,
 } from '@dnd-kit/core';
 import { CSS } from '@dnd-kit/utilities';
-import { coincideTexto, computeQuote } from '@hsa/shared';
+import { centavos, coincideTexto, computeQuote } from '@hsa/shared';
 import { api } from '../lib/api.ts';
 import { CabeceraCalendario, VistaAnio, VistaMes, VistaSemana, iso, useCalendario } from '../components/calendario/Calendario.tsx';
 import { MoverFechaModal } from '../components/MoverFechaModal.tsx';
@@ -205,7 +205,8 @@ export function AgendaPage() {
     let totalNuevo: number | null = null;
     if (engine) {
       try {
-        totalNuevo = Math.round(
+        // A centavos y no a pesos (17-dic-2026): el total ya puede traerlos.
+        totalNuevo = centavos(
           computeQuote(engine, {
             fecha: destino,
             invitados: detalle.quote.invitados,

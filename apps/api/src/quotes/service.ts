@@ -39,6 +39,7 @@ import { resumenCancelacion } from './ciclo.js';
 import { archivarEvento, yaPaso } from '../historico/archivar.js';
 import { computeEstadoCuenta, esUpgrade, type EstadoCuenta, type SpaceRuleWithRent } from './estadoCuenta.js';
 import { ligarProveedores } from '../proveedores/ligar.js';
+import { camposDeFactura, numerosDeFactura } from '../facturacion/numeros.js';
 
 export interface Actor {
   id: string;
@@ -1954,10 +1955,6 @@ export async function getQuote(db: PrismaClient, id: string, actor: Actor) {
   // El candado de facturación se calcula al vuelo: depende del calendario, no de
   // un campo guardado, así que un pago "caduca" solo al cerrar su mes.
   const hoy = hoyCivilMexico();
-  const paymentsConCandado = payments.map((p) => {
-    const est = estadoFacturaPago(p, hoy);
-    return { ...p, facturable: est.facturable, motivoFactura: est.motivo };
-  });
 
   // La cuenta del punto de venta va aparte del estado de cuenta: son ventas
   // posteriores que no cambian el valor del evento.
@@ -1975,13 +1972,15 @@ export async function getQuote(db: PrismaClient, id: string, actor: Actor) {
     resumenCancelacion(db, quote),
     paqueteDelEvento(db, quote),
   ]);
-  const cuentaConCandado = {
-    ...cuenta,
-    pagos: cuenta.pagos.map((p) => {
-      const est = estadoFacturaPago(p, hoy);
-      return { ...p, facturable: est.facturable, motivoFactura: est.motivo };
-    }),
+  // El número de factura de cada pago (17-dic-2026): sale del espejo del PAC por
+  // el UUID, en una sola consulta para la renta, la cuenta y el banquete.
+  const numeros = await numerosDeFactura(db, [...payments, ...cuenta.pagos, ...banquete.pagos].map((p) => p.facturaUuid));
+  const conCandado = <P extends Parameters<typeof estadoFacturaPago>[0] & { facturaUuid: string | null }>(p: P) => {
+    const est = estadoFacturaPago(p, hoy);
+    return { ...p, facturable: est.facturable, motivoFactura: est.motivo, ...camposDeFactura(numeros, p.facturaUuid) };
   };
+  const paymentsConCandado = payments.map(conCandado);
+  const cuentaConCandado = { ...cuenta, pagos: cuenta.pagos.map(conCandado) };
 
   return {
     quote,
@@ -1991,13 +1990,7 @@ export async function getQuote(db: PrismaClient, id: string, actor: Actor) {
     activityLog,
     cuenta: cuentaConCandado,
     // La cuenta del banquete: alimentos y servicios que cobra la hacienda aparte.
-    banquete: {
-      ...banquete,
-      pagos: banquete.pagos.map((p) => {
-        const est = estadoFacturaPago(p, hoy);
-        return { ...p, facturable: est.facturable, motivoFactura: est.motivo };
-      }),
-    },
+    banquete: { ...banquete, pagos: banquete.pagos.map(conCandado) },
     productosPuntoDeVenta: productos,
     devoluciones,
     // Todos los códigos que ha tenido, del primero al vigente.

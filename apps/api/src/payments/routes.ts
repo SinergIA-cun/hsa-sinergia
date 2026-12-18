@@ -10,6 +10,8 @@ import {
   desbloquearFactura,
   marcarFacturado,
   marcarFacturadoSchema,
+  capturarUuidFactura,
+  capturarUuidSchema,
   loadComprobanteInterno,
   loadComprobantePublico,
 } from './service.js';
@@ -193,6 +195,22 @@ export async function paymentRoutes(app: FastifyInstance): Promise<void> {
       if (!parsed.success) return reply.code(400).send({ error: 'Datos inválidos' });
       try {
         return await marcarFacturado(app.prisma, req.params.id, req.params.paymentId, parsed.data, req.user as Actor);
+      } catch (e) {
+        if (e instanceof QuoteError) return reply.code(e.status).send({ error: e.message });
+        throw e;
+      }
+    },
+  );
+
+  // Capturar el UUID de un pago sellado a mano sin él (solo admin, 17-dic-2026).
+  app.post<{ Params: { id: string; paymentId: string } }>(
+    '/quotes/:id/payments/:paymentId/factura-uuid',
+    { preHandler: requireAdmin },
+    async (req, reply) => {
+      const parsed = capturarUuidSchema.safeParse(req.body ?? {});
+      if (!parsed.success) return reply.code(400).send({ error: 'El folio fiscal debe ser un UUID.' });
+      try {
+        return await capturarUuidFactura(app.prisma, req.params.id, req.params.paymentId, parsed.data, req.user as Actor);
       } catch (e) {
         if (e instanceof QuoteError) return reply.code(e.status).send({ error: e.message });
         throw e;

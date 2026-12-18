@@ -35,7 +35,7 @@ export const unaComision = {
 export const quoteExtraSchema = z.object({
   nombre: z.string().min(1).max(120),
   kind: z.enum(['fijo', 'porPersona', 'porUnidad']),
-  /** Entero: Prisma trunca los flotantes en columnas `Int` sin avisar (5.5 → 5). */
+  /** Con IVA y hasta dos decimales: la columna es `Float` ("3,987.35", 17-dic-2026). */
   monto: montoNoNegativoSchema,
   /** Solo se usa en `porUnidad`; `fijo` y `porPersona` la ignoran. */
   cantidad: z.number().int().positive().default(1),
@@ -129,7 +129,7 @@ export const quoteSelectionSchema = z.object({
     .max(100)
     .optional(),
   /**
-   * El mismo descuento, en MONTO FIJO con IVA (pesos enteros): "$5,000 de
+   * El mismo descuento, en MONTO FIJO con IVA (hasta dos decimales): "$5,000 de
    * descuento". Es uno u otro: porcentaje o monto (el dueño, 5-oct-2026). Como
    * el porcentaje: positivo baja (nunca más que la renta de los salones) y
    * negativo sube.

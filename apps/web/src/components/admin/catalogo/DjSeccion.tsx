@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { tieneCentavosValidos } from '@hsa/shared';
 import { formatMXN } from '../../../lib/money.ts';
 import { MoneyInput } from '../../ui.tsx';
 import { BarraGuardar, useGuardar } from './guardado.tsx';
@@ -33,11 +34,11 @@ export function DjSeccion({
 
   const valor = (id: string) => borrador[id] ?? (actual.has(id) ? String(actual.get(id)) : '');
 
-  /** Un precio capturado: entero ≥ 0, o `null` si el campo quedó vacío. */
+  /** Un precio capturado: ≥ 0 con a lo más dos decimales, o `null` si el campo quedó vacío. */
   function leer(v: string): number | null | 'malo' {
     if (v.trim() === '') return null;
     const n = Number(v);
-    return Number.isInteger(n) && n >= 0 ? n : 'malo';
+    return tieneCentavosValidos(n) && n >= 0 ? n : 'malo';
   }
 
   const cambios = useMemo(() => {
@@ -56,7 +57,7 @@ export function DjSeccion({
 
   async function guardar() {
     if (hayMalos) {
-      setInvalido('El precio del DJ va en pesos enteros. Deja el campo vacío para no cobrarlo.');
+      setInvalido('El precio del DJ admite a lo más dos decimales. Deja el campo vacío para no cobrarlo.');
       return;
     }
     setInvalido('');
@@ -91,7 +92,6 @@ export function DjSeccion({
                 </p>
               </div>
               <MoneyInput
-                enteros
                 aria-label={`DJ hora extra en ${t.nombre}`}
                 placeholder="no se cobra"
                 className={`w-36 px-2.5 py-1.5 text-sm ${malo ? 'border-wine' : ''}`}

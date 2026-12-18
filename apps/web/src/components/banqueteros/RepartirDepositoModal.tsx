@@ -7,7 +7,7 @@ import { Button, Card, MoneyInput } from '../ui.tsx';
 import { apiErrorMessage } from '../admin/shared.tsx';
 import { STATUS_LABEL } from '../../lib/status.ts';
 import type { ApartadoFecha, DepositoBanquetero, EventoBanquetero } from '../../lib/types.ts';
-import { describirFormasPago, formatFolio, sumarDinero } from '@hsa/shared';
+import { describirFormasPago, formatFolio, restarDinero, sumarDinero } from '@hsa/shared';
 
 interface Props {
   deposito: DepositoBanquetero;
@@ -52,15 +52,14 @@ export function RepartirDepositoModal({ deposito, eventos, apartados, onCancel, 
   const [error, setError] = useState('');
 
   /**
-   * Un monto capturado tiene que ser un entero: la columna es `Int` y Prisma
-   * TRUNCABA los flotantes cuando la columna era entera. Desde el 15-oct-2026 el
-   * dinero lleva centavos: se aceptan hasta dos decimales y más se rechaza aquí y
-   * en el servidor; nunca se redondea.
+   * Desde el 15-oct-2026 el dinero lleva centavos: se aceptan hasta dos decimales
+   * y más se rechaza aquí y en el servidor; nunca se redondea. El punto solo
+   * ("3987.") vale (17-dic-2026): es lo que queda mientras se teclea.
    */
   function parseMonto(v: string): number | null {
     const s = v.trim();
     if (s === '') return 0;
-    if (!/^\d+(\.\d{1,2})?$/.test(s)) return null;
+    if (!/^\d+(\.\d{0,2})?$/.test(s)) return null;
     return Number(s);
   }
 
@@ -85,7 +84,7 @@ export function RepartirDepositoModal({ deposito, eventos, apartados, onCancel, 
       renglones.reduce((s, r) => sumarDinero(s, r.monto ?? 0), 0),
       filasApartado.reduce((s, r) => sumarDinero(s, r.monto ?? 0), 0),
     );
-  const remanente = deposito.saldoSinAsignar - pedido;
+  const remanente = restarDinero(deposito.saldoSinAsignar, pedido);
   const conMonto = renglones.filter((r) => (r.monto ?? 0) > 0);
   const apartadosConMonto = filasApartado.filter((r) => (r.monto ?? 0) > 0);
   const puedeGuardar =
@@ -94,7 +93,7 @@ export function RepartirDepositoModal({ deposito, eventos, apartados, onCancel, 
   /** Vuelca todo el remanente en este renglón: "el resto al evento C". */
   function elResto(quoteId: string) {
     const actual = parseMonto(montos[quoteId] ?? '') ?? 0;
-    setMontos((m) => ({ ...m, [quoteId]: String(actual + Math.max(0, remanente)) }));
+    setMontos((m) => ({ ...m, [quoteId]: String(sumarDinero(actual, Math.max(0, remanente))) }));
   }
 
   async function guardar() {
@@ -173,7 +172,7 @@ export function RepartirDepositoModal({ deposito, eventos, apartados, onCancel, 
                           className={`w-28 text-right ${monto == null ? 'border-wine' : ''}`}
                         />
                         {monto == null && (
-                          <span className="mt-1 block text-[0.7rem] text-wine">Pesos enteros</span>
+                          <span className="mt-1 block text-[0.7rem] text-wine">Hasta dos decimales</span>
                         )}
                         {excede && (
                           <span className="mt-1 block text-[0.7rem] text-amber-700">
@@ -239,7 +238,7 @@ export function RepartirDepositoModal({ deposito, eventos, apartados, onCancel, 
                         className={`w-28 text-right ${monto == null ? 'border-wine' : ''}`}
                       />
                       {monto == null && (
-                        <span className="mt-1 block text-[0.7rem] text-wine">Pesos enteros</span>
+                        <span className="mt-1 block text-[0.7rem] text-wine">Hasta dos decimales</span>
                       )}
                     </td>
                     <td className="py-2.5 text-right">

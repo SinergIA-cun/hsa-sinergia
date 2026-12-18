@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   tieneCentavosValidos,
+  centavos,
   capacidadTotal,
   computeQuote,
   conCargosDelContrato,
@@ -1264,7 +1265,8 @@ export function QuoteForm({
                       type="number"
                       min={0}
                       max={ajusteSube ? AUMENTO_PCT_MAXIMO : 100}
-                      step={1}
+                      // "any" y no 1 (17-dic-2026): un 7.5 % se marcaba inválido.
+                      step="any"
                       value={descuentoValor}
                       onChange={(e) => setDescuentoValor(e.target.value)}
                       placeholder="0"
@@ -1407,7 +1409,7 @@ export function QuoteForm({
                       type="number"
                       min={0}
                       max={100}
-                      step={0.5}
+                      step="any"
                       value={horaExtraValor}
                       onChange={(e) => setHoraExtraValor(e.target.value)}
                       placeholder={String(pctCatalogo)}
@@ -1481,7 +1483,7 @@ export function QuoteForm({
                       type="number"
                       min={0}
                       max={DESCUENTO_ALIMENTOS_MAXIMO}
-                      step={0.5}
+                      step="any"
                       value={promoAlimentosValor}
                       onChange={(e) => setPromoAlimentosValor(e.target.value)}
                       className="w-32"
@@ -1566,7 +1568,8 @@ export function QuoteForm({
                 </SelectInput>
                 <MoneyInput
                   value={e.monto === 0 ? '' : String(e.monto)}
-                  onValue={(v) => actualizarExtra(i, { monto: Math.trunc(Number(v) || 0) })}
+                  // Sin `Math.trunc` (17-dic-2026): el servicio lleva centavos ("3,987.35").
+                  onValue={(v) => actualizarExtra(i, { monto: Number(v) || 0 })}
                   placeholder="Monto"
                   aria-label="Monto con IVA incluido"
                 />
@@ -1595,7 +1598,7 @@ export function QuoteForm({
                 {/* Quién lo da y lo que le paga a la hacienda (11-nov-2026: el grupo musical). */}
                 <ComisionServicio
                   valor={e}
-                  base={e.kind === 'fijo' ? e.monto : e.kind === 'porPersona' ? e.monto * invitados : e.monto * e.cantidad}
+                  base={centavos(e.kind === 'fijo' ? e.monto : e.kind === 'porPersona' ? e.monto * invitados : e.monto * e.cantidad)}
                   onChange={(patch) => actualizarExtra(i, patch)}
                   // El precio de un producto es de una venta, no por persona.
                   onProducto={(p) => actualizarExtra(i, { nombre: p.nombre, kind: 'fijo', cantidad: 1, ...(p.precio != null ? { monto: p.precio } : {}) })}

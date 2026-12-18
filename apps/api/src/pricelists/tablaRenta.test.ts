@@ -101,13 +101,21 @@ describe('precios', () => {
     expect(log.meta).toMatchObject({ celdas: [{ id: r.id, columna: 'Sábado', antes: sabadoAntes, despues: 99_000 }] });
   });
 
-  it('rechaza negativos y centavos (Prisma trunca los flotantes)', async () => {
+  it('rechaza negativos y más de dos decimales', async () => {
     const cat = await catalogo('TABLA-MAL');
     const t = await tabla(cat.id);
     arcos150(t).precios.sabado = -1;
     await expect(guardarTablaRenta(prisma, cat.id, t, admin)).rejects.toThrow();
-    arcos150(t).precios.sabado = 1234.5;
+    arcos150(t).precios.sabado = 1234.555;
     await expect(guardarTablaRenta(prisma, cat.id, t, admin)).rejects.toThrow();
+  });
+
+  it('acepta precios con centavos (17-dic-2026)', async () => {
+    const cat = await catalogo('TABLA-CENTAVOS');
+    const t = await tabla(cat.id);
+    arcos150(t).precios.sabado = 99_000.5;
+    await guardarTablaRenta(prisma, cat.id, t, admin);
+    expect(arcos150(await tabla(cat.id)).precios.sabado).toBe(99_000.5);
   });
 
   it('rechaza un renglón de otro catálogo', async () => {

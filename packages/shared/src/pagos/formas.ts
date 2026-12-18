@@ -10,8 +10,15 @@ import { z } from 'zod';
  *
  * La misma forma puede repetirse ("hago 2 transferencias"), y cada parte lleva
  * una nota opcional: de qué banco vino, quién la hizo (el dueño, 5-oct-2026).
+ *
+ * `deposito` es efectivo que el cliente deposita en ventanilla del banco. Va
+ * junto a `transferencia` porque las dos llegan al banco, pero esta se
+ * factura con clave SAT 01 (Fernando, 17-dic-2026). No es el "depósito a
+ * cuenta" del banquetero, que es otra cosa (un `PagoBanquetero`).
+ *
+ * El orden del arreglo es el orden del selector.
  */
-export const FORMAS_PAGO = ['efectivo', 'cheque', 'transferencia', 'tarjetaDebito', 'tarjetaCredito'] as const;
+export const FORMAS_PAGO = ['efectivo', 'cheque', 'transferencia', 'deposito', 'tarjetaDebito', 'tarjetaCredito'] as const;
 export type FormaPago = (typeof FORMAS_PAGO)[number];
 
 /**
@@ -29,6 +36,7 @@ export const FORMA_PAGO_LABEL: Record<MetodoPago, string> = {
   efectivo: 'Efectivo',
   cheque: 'Cheque',
   transferencia: 'Transferencia',
+  deposito: 'Depósito',
   tarjetaDebito: 'Tarjeta de débito',
   tarjetaCredito: 'Tarjeta de crédito',
   tarjeta: 'Tarjeta',
@@ -48,15 +56,15 @@ export const NOTA_PARTE_MAX = 120;
 export const formaPagoSchema = z.enum(FORMAS_PAGO);
 
 /**
- * Lo que se acepta como `metodo` al CAPTURAR: las cinco formas y, por
+ * Lo que se acepta como `metodo` al CAPTURAR: las formas de `FORMAS_PAGO` y, por
  * compatibilidad, `tarjeta` (una pantalla vieja todavía en caché lo manda).
  * `mixto` no se captura: sale solo cuando hay más de una forma.
  */
 export const metodoCapturaSchema = z.enum([...FORMAS_PAGO, 'tarjeta']);
 
 /**
- * Las partes de un pago dividido. Los montos son enteros: Prisma trunca los
- * flotantes al escribir, así que un decimal aquí perdería centavos en silencio.
+ * Las partes de un pago dividido. Cada monto, con hasta dos decimales (más se
+ * rechaza, nunca se redondea); se suman con `sumarDinero` al cuadrar contra el pago.
  */
 export const formasPagoSchema = z
   .array(
@@ -85,8 +93,8 @@ export class FormasPagoError extends Error {}
  *   $6,000 + $3,000 es un error de captura, no un pago de $9,000.
  * - Sin `formas`, el `metodo` de siempre se vuelve una sola parte. Así las
  *   pantallas y los procesos que capturan un solo método siguen funcionando.
- * - `tarjeta` (el valor viejo) se guarda sin partes: no es ninguna de las cinco
- *   formas y no se va a inventar si fue débito o crédito.
+ * - `tarjeta` (el valor viejo) se guarda sin partes: no es ninguna de las
+ *   formas de `FORMAS_PAGO` y no se va a inventar si fue débito o crédito.
  */
 export function resolverFormasPago(args: {
   monto: number;

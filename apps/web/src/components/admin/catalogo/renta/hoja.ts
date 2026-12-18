@@ -45,11 +45,14 @@ export function hojaDe(renta: RentaRenglon[], columnas: ColumnaRenta[], tablas: 
   };
 }
 
-/** "42,000" o "42000" → 42000; vacío → null; lo demás → undefined (inválido). */
+/**
+ * "42,000", "42000" o "42,000.50" → el número; vacío → null; lo demás → undefined
+ * (inválido). Con hasta dos decimales desde el 17-dic-2026, como todo el dinero.
+ */
 export function leerPesos(v: string): number | null | undefined {
   const limpio = v.replace(/[\s,$]/g, '');
   if (limpio === '') return null;
-  if (!/^\d+$/.test(limpio)) return undefined;
+  if (!/^\d+(\.\d{0,2})?$/.test(limpio)) return undefined;
   return Number(limpio);
 }
 
@@ -89,7 +92,7 @@ export function revisar(hoja: Hoja): Revision {
     const deTabla = hoja.tablas.length > 1 ? ` (${nombreTabla.get(g.tipo) || 'tabla sin nombre'})` : '';
     if (p.length) errores.push(`${g.espacio}${deTabla}: ${p.join('; ')}.`);
   }
-  if (celdasMalas.size) errores.push('Hay precios que no son pesos enteros (sin centavos).');
+  if (celdasMalas.size) errores.push('Hay precios que no son un monto válido (a lo más dos decimales).');
   return { errores, avisos, celdasMalas };
 }
 

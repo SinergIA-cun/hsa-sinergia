@@ -109,7 +109,7 @@ export function CancelarEventoModal({
                 type="number"
                 min={0}
                 max={100}
-                step={1}
+                step="any"
                 value={Number.isFinite(porcentaje) ? porcentaje : ''}
                 onChange={(e) => setPorcentaje(e.target.value === '' ? Number.NaN : Number(e.target.value))}
                 className="w-24"

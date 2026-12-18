@@ -12,6 +12,7 @@ export * from './facturacion/catalogos.js';
 export * from './facturacion/requisitos.js';
 export * from './facturacion/candado.js';
 export * from './facturacion/cfdi.js';
+export * from './facturacion/numero.js';
 export * from './pagos/concepto.js';
 export * from './auditoria/agrupar.js';
 export * from './apartados/vigencia.js';

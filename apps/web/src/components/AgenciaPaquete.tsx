@@ -150,7 +150,7 @@ export function AgenciaPaquete({
                     type="number"
                     min={0}
                     max={100}
-                    step={0.5}
+                    step="any"
                     value={pct}
                     disabled={readOnly || guardando}
                     onChange={(e) => setPct(e.target.value)}

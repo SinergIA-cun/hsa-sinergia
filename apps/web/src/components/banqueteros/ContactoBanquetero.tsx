@@ -137,7 +137,7 @@ export function ContactoBanquetero({ banqueteroId, nombre, telefono, correo, tip
             type="number"
             min={0}
             max={100}
-            step={0.5}
+            step="any"
             value={form.comision}
             onChange={(e) => setForm((f) => ({ ...f, comision: e.target.value }))}
             className={comisionValida ? undefined : 'border-wine'}

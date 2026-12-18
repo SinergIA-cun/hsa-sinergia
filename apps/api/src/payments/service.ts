@@ -26,6 +26,7 @@ import type { ComprobanteStorage } from './storage.js';
 import { validarCobroDeCargos, descripcionPagoCargos } from '../cargos/service.js';
 import { encolarCorreo } from '../correos/cola.js';
 import { cuentaBanquete, conceptoDeBanquete } from './banquete.js';
+import { camposDeFactura, numerosDeFactura } from '../facturacion/numeros.js';
 
 export const registerPaymentSchema = z.object({
   monto: montoSchema,
@@ -459,18 +460,67 @@ export async function marcarFacturado(
   if (pago.anuladoAt) throw new QuoteError(409, 'El pago está anulado.');
   if (pago.facturadoAt) throw new QuoteError(409, 'Este pago ya está facturado.');
 
+  // En mayúsculas, como las guarda el espejo del PAC (17-dic-2026): así liga.
+  const facturaUuid = input.facturaUuid?.toUpperCase() ?? null;
   const actualizado = await db.payment.update({
     where: { id: paymentId },
-    data: { facturadoAt: new Date(), facturaUuid: input.facturaUuid ?? null, desbloqueoAt: null },
+    data: { facturadoAt: new Date(), facturaUuid, desbloqueoAt: null },
   });
   await logActivity(db, {
     quoteId,
     tipo: 'factura',
-    descripcion: `Pago ${formatFolio(pago.folio, pago.folioLetra)} marcado como facturado${input.facturaUuid ? ` (UUID ${input.facturaUuid})` : ''}`,
-    meta: { paymentId, folio: pago.folio, facturaUuid: input.facturaUuid ?? null },
+    descripcion: `Pago ${formatFolio(pago.folio, pago.folioLetra)} marcado como facturado${facturaUuid ? ` (UUID ${facturaUuid})` : ''}`,
+    meta: { paymentId, folio: pago.folio, facturaUuid },
     actorId: actor.id,
   });
   return actualizado;
+}
+
+export const capturarUuidSchema = z.object({
+  facturaUuid: z.string().trim().uuid(),
+});
+
+/**
+ * Captura el UUID de un pago que se selló a mano sin él (17-dic-2026). El modal
+ * del sello decía "puedes capturarlo después" y no había cómo. Con el UUID, el
+ * pago toma su número de factura cuando la revisión del PAC trae la factura.
+ * Solo si no tiene uno: corregir un UUID ya capturado no se permite aquí.
+ */
+export async function capturarUuidFactura(
+  db: PrismaClient,
+  quoteId: string,
+  paymentId: string,
+  input: z.infer<typeof capturarUuidSchema>,
+  actor: Actor,
+) {
+  if (actor.role !== 'admin') {
+    throw new QuoteError(403, 'Solo un admin puede capturar el folio fiscal de un pago.');
+  }
+  await findOwnedQuote(db, quoteId, actor);
+  const pago = await db.payment.findFirst({ where: { id: paymentId, quoteId } });
+  if (!pago) throw new QuoteError(404, 'Pago no encontrado');
+  if (pago.anuladoAt) throw new QuoteError(409, 'El pago está anulado.');
+  if (!pago.facturadoAt) throw new QuoteError(409, 'Este pago no está facturado: séllalo o factúralo primero.');
+  if (pago.facturaUuid) throw new QuoteError(409, 'Este pago ya tiene folio fiscal.');
+
+  const facturaUuid = input.facturaUuid.toUpperCase();
+  // Una factura es de un solo pago.
+  const otro = await db.payment.findFirst({
+    where: { facturaUuid: { equals: facturaUuid, mode: 'insensitive' }, id: { not: paymentId } },
+    select: { folio: true, folioLetra: true },
+  });
+  if (otro) throw new QuoteError(409, `Ese folio fiscal ya es del pago ${formatFolio(otro.folio, otro.folioLetra)}.`);
+
+  const actualizado = await db.payment.update({ where: { id: paymentId }, data: { facturaUuid } });
+  await logActivity(db, {
+    quoteId,
+    tipo: 'factura',
+    descripcion: `Folio fiscal capturado en el pago ${formatFolio(pago.folio, pago.folioLetra)} (UUID ${facturaUuid})`,
+    meta: { paymentId, folio: pago.folio, facturaUuid },
+    actorId: actor.id,
+  });
+  // Si la revisión del PAC ya trajo la factura, el número sale de una vez.
+  return { ...actualizado, ...camposDeFactura(await numerosDeFactura(db, [facturaUuid]), facturaUuid) };
 }
 
 export interface ComprobanteData {

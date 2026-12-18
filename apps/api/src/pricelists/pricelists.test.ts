@@ -163,11 +163,9 @@ describe('catálogos', () => {
     );
   });
 
-  it('el incremento nunca mete flotantes a la base', async () => {
-    // Los precios son enteros de pesos. Un flotante no llega a Postgres: el query
-    // engine de Prisma lo TRUNCA antes de mandarlo (5.5 → 5), que no es lo que hace
-    // `Math.round`, así que el catálogo nuevo quedaría un peso abajo en cada
-    // renglón con fracción.
+  it('el incremento deja el catálogo en pesos enteros', async () => {
+    // Las columnas aceptan centavos desde el 17-dic-2026, pero el incremento
+    // general redondea a pesos: un catálogo clonado sale en pesos redondos.
     const PCT = 7.3;
     const { base, clon } = await clonDelActivo('CLON-FRACCION', 2091, PCT);
     const factor = 1 + PCT / 100;
@@ -243,37 +241,23 @@ describe('catálogos', () => {
   });
 
   /**
-   * Qué hace de verdad un flotante en una columna `Int`. Existía un comentario en
-   * este mismo repo que decía que **Postgres** lo redondeaba a la mitad PAR
-   * (2.5 → 2, 3.5 → 4); era falso por el camino que importa. El query engine de
-   * Prisma lo TRUNCA antes de mandarlo, así que Postgres nunca ve el flotante.
-   *
-   * Los dos casos que distinguen: 5.5 y 3.5. Truncar da 5 y 3; la mitad par daría
-   * 6 y 4. Este test es el que evita que el comentario vuelva a mentir.
+   * Hasta el 17-dic-2026 los precios del catálogo eran columnas `Int` y Prisma
+   * TRUNCABA un flotante en silencio (5.5 → 5). Con la migración
+   * `catalogo_con_centavos` son `double precision`: los centavos se guardan tal
+   * cual. Este test es el que avisa si una columna de precio vuelve a ser entera.
    */
-  it('Prisma TRUNCA un flotante en una columna Int (no lo redondea a la mitad par)', async () => {
-    const { clon } = await clonDelActivo('CLON-TRUNCA', 2079);
-    // Deliberadamente flotantes: es el escenario que el `Math.round` de
-    // `service.ts` y el `int()` de `editar.ts` existen para impedir.
-    const precios = [5.5, 3.5, 2.5, 1234.5];
+  it('las columnas de precio del catálogo guardan los centavos tal cual', async () => {
+    const { clon } = await clonDelActivo('CLON-CENTAVOS', 2079);
+    const precios = [5.5, 3.5, 2.5, 1234.56];
     const creados_ = [];
     for (const price of precios) {
-      creados_.push(await prisma.addOn.create({ data: { priceListId: clon.id, nombre: `Trunca ${price}`, kind: 'fijo', price } }));
+      creados_.push(await prisma.addOn.create({ data: { priceListId: clon.id, nombre: `Centavos ${price}`, kind: 'fijo', price } }));
     }
-    expect(creados_.map((a) => a.price)).toEqual([5, 3, 2, 1234]);
-
-    // Y para dejar constancia de con qué se confundía: el cast de Postgres, cuando
-    // SÍ le toca hacerlo, redondea a la mitad par. Ese camino no ocurre vía Prisma.
-    const [pg] = await prisma.$queryRaw<{ a: number; b: number }[]>`
-      SELECT (5.5::float8)::int AS a, (3.5::float8)::int AS b
-    `;
-    expect([pg!.a, pg!.b]).toEqual([6, 4]);
+    expect(creados_.map((a) => a.price)).toEqual(precios);
   });
 
-  it('el incremento del DJ nunca mete un flotante a la base', async () => {
-    // Prisma NO rechaza un flotante en una columna Int: lo TRUNCA (5.5 → 5) y lo
-    // manda ya entero, así que el precio sale un peso abajo SIN error.
-    // 2950 × 1.073 = 3165.35 → Math.round = 3165.
+  it('el incremento del DJ queda en pesos enteros', async () => {
+    // 2950 × 1.073 = 3165.35 → 3165: el incremento general no inventa centavos.
     const PCT = 7.3;
     const { base, clon } = await clonDelActivo('CLON-DJ-FRACCION', 2085, PCT);
     const factor = 1 + PCT / 100;

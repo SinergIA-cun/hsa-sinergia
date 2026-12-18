@@ -49,7 +49,7 @@ function CamposProducto({ b, set, disabled }: { b: Borrador; set: (p: Partial<Bo
         <option value="ninguna">Sin comisión</option>
       </SelectInput>
       {b.modo === 'pct' ? (
-        <TextInput type="number" min={0} max={100} step={0.5} value={b.valor} onChange={(e) => set({ valor: e.target.value })} placeholder="%" aria-label="Porcentaje de comisión" disabled={disabled} />
+        <TextInput type="number" min={0} max={100} step="any" value={b.valor} onChange={(e) => set({ valor: e.target.value })} placeholder="%" aria-label="Porcentaje de comisión" disabled={disabled} />
       ) : b.modo === 'monto' ? (
         <MoneyInput value={b.valor} onValue={(v) => set({ valor: v })} placeholder="Monto" aria-label="Monto de comisión" disabled={disabled} />
       ) : (

@@ -159,7 +159,13 @@ export async function sincronizarFacturas(
       for (const f of filas) {
         if (conocidas.has(f.uuid)) {
           // `origen` no se toca: una timbrada por la app sigue siendo de la app.
-          await db.facturaPac.update({ where: { uuid: f.uuid }, data: f });
+          // Si el listado no trae serie o folio, se queda el que leyó la app del
+          // XML al timbrar (17-dic-2026): el número no se borra.
+          const { serie, folio, ...resto } = f;
+          await db.facturaPac.update({
+            where: { uuid: f.uuid },
+            data: { ...resto, ...(serie != null ? { serie } : {}), ...(folio != null ? { folio } : {}) },
+          });
           actualizadas++;
         } else {
           await db.facturaPac.create({ data: { ...f, origen: 'pac' } });
@@ -186,11 +192,22 @@ export async function sincronizarFacturas(
  */
 export async function registrarFacturaDeLaApp(
   db: PrismaClient,
-  f: { uuid: string; fecha: Date; total: number; serie: string; receptorRfc: string; receptorNombre: string },
+  f: { uuid: string; fecha: Date; total: number; serie: string; folio?: string | null; receptorRfc: string; receptorNombre: string },
 ): Promise<void> {
   const uuid = f.uuid.toUpperCase();
-  const datos = { fecha: f.fecha, total: f.total, serie: f.serie, receptorRfc: f.receptorRfc, receptorNombre: f.receptorNombre, tipoComprobante: 'Factura' };
-  await db.facturaPac.upsert({ where: { uuid }, create: { uuid, ...datos, origen: 'app' }, update: { origen: 'app' } });
+  const datos = {
+    fecha: f.fecha,
+    total: f.total,
+    serie: f.serie,
+    folio: f.folio ?? null,
+    receptorRfc: f.receptorRfc,
+    receptorNombre: f.receptorNombre,
+    tipoComprobante: 'Factura',
+  };
+  // Si la revisión ya la trajo, solo se completa el número (17-dic-2026): lo
+  // demás ya lo dijo el PAC.
+  const numero = f.folio ? { serie: f.serie, folio: f.folio } : {};
+  await db.facturaPac.upsert({ where: { uuid }, create: { uuid, ...datos, origen: 'app' }, update: { origen: 'app', ...numero } });
 }
 
 /** Programa las tres revisiones diarias. Devuelve con qué cancelar el siguiente disparo. */

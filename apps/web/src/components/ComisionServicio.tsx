@@ -154,7 +154,7 @@ export function ComisionServicio({
           type="number"
           min={0}
           max={100}
-          step={0.5}
+          step="any"
           value={String(valor.comisionPct ?? '')}
           onChange={(e) => onChange({ comisionPct: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })}
           aria-label="Porcentaje de comisión"

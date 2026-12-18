@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '@hsa/database';
-import { esCancelada, filaDePac, proximaRevision, sincronizarFacturas, ventanaDeRevision, type LectorPac } from './sincronizar.js';
+import { esCancelada, filaDePac, proximaRevision, registrarFacturaDeLaApp, sincronizarFacturas, ventanaDeRevision, type LectorPac } from './sincronizar.js';
 
 /** Sincronización de facturas con el PAC (26-nov-2026). Cancún = UTC-5 todo el año. */
 
@@ -136,5 +136,28 @@ describe('sincronizarFacturas', () => {
     await prisma.facturaPac.create({ data: { uuid: UUIDS[0]!, fecha: new Date(), total: 500, origen: 'app' } });
     await sincronizarFacturas(prisma, async () => ({ total: 1, renglones: [renglon(UUIDS[0]!)] }), { motivo: 'prueba' });
     expect((await prisma.facturaPac.findUnique({ where: { uuid: UUIDS[0]! } }))?.origen).toBe('app');
+  });
+
+  it('la app registra serie y folio; si la revisión ya la trajo, solo completa el número (17-dic-2026)', async () => {
+    const base = { fecha: new Date(), total: 500, serie: 'A', receptorRfc: 'XAXX010101000', receptorNombre: 'PUBLICO EN GENERAL' };
+    await registrarFacturaDeLaApp(prisma, { ...base, uuid: UUIDS[0]!.toLowerCase(), folio: '31' });
+    expect(await prisma.facturaPac.findUnique({ where: { uuid: UUIDS[0]! } })).toMatchObject({ serie: 'A', folio: '31', origen: 'app' });
+
+    await prisma.facturaPac.create({ data: { uuid: UUIDS[1]!, fecha: new Date(), total: 999, serie: 'A', origen: 'pac' } });
+    await registrarFacturaDeLaApp(prisma, { ...base, uuid: UUIDS[1]!, folio: '32' });
+    // El total y lo demás quedan como los dijo el PAC; se agrega el folio.
+    expect(await prisma.facturaPac.findUnique({ where: { uuid: UUIDS[1]! } })).toMatchObject({ folio: '32', total: 999, origen: 'app' });
+    // Sin folio no se toca lo que ya había.
+    await registrarFacturaDeLaApp(prisma, { ...base, uuid: UUIDS[1]!, folio: null });
+    expect((await prisma.facturaPac.findUnique({ where: { uuid: UUIDS[1]! } }))?.folio).toBe('32');
+  });
+
+  it('una revisión que no trae serie ni folio no borra el número que leyó la app', async () => {
+    await prisma.facturaPac.create({ data: { uuid: UUIDS[0]!, fecha: new Date(), total: 500, serie: 'A', folio: '40', origen: 'app' } });
+    await sincronizarFacturas(prisma, async () => ({ total: 1, renglones: [renglon(UUIDS[0]!)] }), { motivo: 'prueba' });
+    expect(await prisma.facturaPac.findUnique({ where: { uuid: UUIDS[0]! } })).toMatchObject({ serie: 'A', folio: '40' });
+    // Y si la trae, manda el PAC.
+    await sincronizarFacturas(prisma, async () => ({ total: 1, renglones: [renglon(UUIDS[0]!, { serie: 'B', folio: '41' })] }), { motivo: 'prueba' });
+    expect(await prisma.facturaPac.findUnique({ where: { uuid: UUIDS[0]! } })).toMatchObject({ serie: 'B', folio: '41' });
   });
 });

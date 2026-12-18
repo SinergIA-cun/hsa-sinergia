@@ -109,7 +109,8 @@ export function computeEstadoCuenta(args: {
   }
 
   // Anticipo: cada espacio aporta el suyo (sección H del contrato, por espacio).
-  const apartarSinTope = rules.reduce((s, r) => s + r.rule.anticipo, 0);
+  // En centavos (17-dic-2026): el anticipo es `double precision` desde que el catálogo lleva centavos.
+  const apartarSinTope = rules.reduce((s, r) => sumarDinero(s, r.rule.anticipo), 0);
 
   // Complemento: cada salón aporta el porcentaje de SU renta. La renta que se le
   // pasa aquí ya viene prorrateada (incluye su parte de horas extra y capilla),
@@ -133,7 +134,7 @@ export function computeEstadoCuenta(args: {
   const tope = Math.max(0, total);
   const objFiniquito = tope;
   const objApartar = Math.min(apartarSinTope, tope);
-  const objComplemento = Math.min(apartarSinTope + desglose.reduce((s, d) => sumarDinero(s, d.monto), 0), tope);
+  const objComplemento = Math.min(sumarDinero(apartarSinTope, desglose.reduce((s, d) => sumarDinero(s, d.monto), 0)), tope);
 
   // El apartado por salón. Sin tope es su propio anticipo; con tope, su parte
   // proporcional — se reutiliza `prorratearRenta` porque garantiza que la suma

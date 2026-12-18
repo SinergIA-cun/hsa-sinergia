@@ -374,7 +374,7 @@ function AltaBanquetero({
           />
         </Field>
         <Field label="Comisión HSA (%)">
-          <TextInput type="number" min={0} max={100} step={0.5} value={comision} onChange={(e) => setComision(e.target.value)} />
+          <TextInput type="number" min={0} max={100} step="any" value={comision} onChange={(e) => setComision(e.target.value)} />
         </Field>
         <Button
           type="submit"

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { enTransaccionConActor, type Prisma, type PrismaClient } from '@hsa/database';
+import { centavos } from '@hsa/shared';
 import { preciosDe } from '../catalog/loader.js';
 import { QuoteError } from '../quotes/service.js';
 import { contratosQueUsan, mensajeEnUso } from '../quotes/usos.js';
@@ -24,15 +25,10 @@ export const clonarCatalogoSchema = z.object({
  * El porcentaje se aplica en UN solo lugar: renta, servicios y alimentos usan la
  * misma regla, y cuatro copias de la fórmula divergen a la primera corrección.
  *
- * `Math.round` no es cosmético. Las columnas de precio son enteros de pesos, y un
- * flotante NO llega nunca a Postgres: el query engine de Prisma lo TRUNCA antes
- * de mandarlo (5.5 → 5, 3.5 → 3; verificado con el log de queries — el parámetro
- * sale ya entero). Sin este `Math.round`, el catálogo nuevo saldría un peso abajo
- * en cada renglón con fracción, sin error ni aviso.
- *
- * Ojo con la confusión fácil: Postgres, cuando SÍ le toca castear un `float8` a
- * `int`, redondea a la mitad PAR (5.5 → 6, 3.5 → 4). Pero ese camino no existe
- * aquí, porque Prisma nunca le manda el flotante.
+ * Redondea a pesos enteros: un catálogo con incremento sale en pesos redondos
+ * ($3,165 + 5% = $3,323, no $3,323.25). Desde el 17-dic-2026 las columnas son
+ * `double precision` y se PUEDEN capturar centavos a mano en Admin → Catálogos,
+ * pero el incremento general no los inventa.
  */
 // Un precio "no aplica" (null) se queda así en el catálogo clonado.
 const conIncremento = <T extends number | null>(v: T, pct: number): T =>

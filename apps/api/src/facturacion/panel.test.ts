@@ -37,7 +37,8 @@ const contexto: ContextoFactura = {
       uuids.push(uuid);
       return { esValido: true, idComprobante: 1, uuid, subEstatusId: 1, descripcion: null, errores: null };
     },
-    xml: async () => '<cfdi:Comprobante/>',
+    // Con Serie y Folio, como el XML timbrado de verdad (17-dic-2026).
+    xml: async (uuid) => `<cfdi:Comprobante Serie="A" Folio="${uuids.indexOf(uuid) + 1}" Version="4.0"/>`,
     pdf: async () => Buffer.from('%PDF-1.4'),
   },
   emisor: { rfc: 'AAA010101AAA', nombre: 'EMISOR DE PRUEBA', regimenFiscal: '601', codigoPostal: '53000' },
@@ -131,10 +132,18 @@ describe('lo facturado y lo pendiente', () => {
     const r = await app.inject({ method: 'POST', url: `/api/facturacion/pagos/${tarjeta.id}/facturar`, cookies: c });
     expect(r.statusCode).toBe(200);
     const uuid = r.json().uuid as string;
+    const numero = r.json().facturaNumero as string;
+    expect(numero).toMatch(/^A-\d+$/);
 
     const despues = await leer();
     const facturado = despues.facturados.pagos.find((p: { pagoId: string }) => p.pagoId === tarjeta.id);
-    expect(facturado).toMatchObject({ facturaUuid: uuid, pac: { uuid, origen: 'app', cancelada: false } });
+    expect(facturado).toMatchObject({ facturaUuid: uuid, facturaNumero: numero, facturaCancelada: false, pac: { uuid, serieFolio: numero, origen: 'app', cancelada: false } });
+
+    // Si el PAC la cancela, el panel lo dice con el mismo número.
+    await prisma.facturaPac.update({ where: { uuid }, data: { cancelada: true } });
+    const cancelada = (await leer()).facturados.pagos.find((p: { pagoId: string }) => p.pagoId === tarjeta.id);
+    expect(cancelada).toMatchObject({ facturaNumero: numero, facturaCancelada: true });
+    await prisma.facturaPac.update({ where: { uuid }, data: { cancelada: false } });
     expect(despues.pendientes.pagos.some((p: { pagoId: string }) => p.pagoId === tarjeta.id)).toBe(false);
 
     // Sin permiso no se puede facturar por la ruta del panel.

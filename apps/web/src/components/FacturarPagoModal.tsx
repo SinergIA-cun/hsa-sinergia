@@ -22,6 +22,8 @@ interface VistaFactura {
 interface ResultadoFactura {
   uuid: string;
   correo: string;
+  /** "A-123". `null` si no se pudo leer al timbrar: aparece tras la revisión del PAC. */
+  facturaNumero?: string | null;
 }
 
 const CORREO: Record<string, string> = {
@@ -78,7 +80,14 @@ export function FacturarPagoModal({
         {hecho ? (
           <div className="space-y-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
             <p>
-              Facturado. Folio fiscal <span className="font-mono text-xs">{hecho.uuid}</span>
+              {hecho.facturaNumero ? (
+                <>
+                  Facturado: factura <strong>{hecho.facturaNumero}</strong>.
+                </>
+              ) : (
+                'Facturado.'
+              )}{' '}
+              Folio fiscal <span className="font-mono text-xs">{hecho.uuid}</span>
             </p>
             <p>{CORREO[hecho.correo] ?? `No se pudo mandar por correo: ${hecho.correo.replace(/^error: /, '')}`}</p>
           </div>

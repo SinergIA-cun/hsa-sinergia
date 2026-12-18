@@ -100,6 +100,9 @@ describe('lectura incremental del BI', () => {
     expect(c.tiposEvento.map((t: { nombre: string }) => t.nombre)).toContain('Boda');
     expect(c.productosCargo.map((p: { producto: string }) => p.producto)).toContain('multa');
     expect(c.estatusEvento).toContain('standby');
+    // 17-dic-2026: las formas de pago salen de la fuente única, con el depósito.
+    expect(c.formasPago).toContainEqual({ clave: 'deposito', nombre: 'Depósito', claveSat: '01', seFactura: true });
+    expect(c.formasPago).toContainEqual({ clave: 'efectivo', nombre: 'Efectivo', claveSat: '01', seFactura: false });
   });
 
   it('ids mal formados o de más de 100 son 400', async () => {

@@ -14,6 +14,7 @@ import { CorregirPagoForm, MoverPagoForm } from './CorregirPago.tsx';
 import type { EstadoCuenta, Payment, PaymentConcept, ActivityEntry, CuentaBanquete } from '../lib/types.ts';
 import { ReciboWhatsApp, type ClienteContacto } from './ReciboWhatsApp.tsx';
 import { FacturarPagoModal } from './FacturarPagoModal.tsx';
+import { apiErrorMessage } from './admin/shared.tsx';
 
 const CONCEPTO_LABEL: Record<PaymentConcept, string> = {
   anticipo: 'Anticipo',
@@ -62,6 +63,8 @@ export function PagosPanel({
   const [accion, setAccion] = useState<{ id: string; tipo: 'corregir' | 'mover' } | null>(null);
   const [uuidFactura, setUuidFactura] = useState('');
   const [errFactura, setErrFactura] = useState('');
+  /** El pago sellado a mano sin UUID al que se le captura ahora. */
+  const [pagoSinUuid, setPagoSinUuid] = useState<Payment | null>(null);
 
   const apiBase = API_BASE;
 
@@ -94,6 +97,20 @@ export function PagosPanel({
       await refresh();
     },
     onError: () => setErrFactura('No se pudo sellar. Revisa que el folio fiscal sea un UUID válido.'),
+  });
+
+  // Capturar después el UUID de un pago sellado sin él (17-dic-2026): con el UUID
+  // el pago toma su número de factura cuando la revisión del PAC la trae.
+  const capturarUuid = useMutation({
+    mutationFn: ({ paymentId, uuid }: { paymentId: string; uuid: string }) =>
+      api.post(`/api/quotes/${quoteId}/payments/${paymentId}/factura-uuid`, { facturaUuid: uuid.trim() }),
+    onSuccess: async () => {
+      setPagoSinUuid(null);
+      setUuidFactura('');
+      setErrFactura('');
+      await refresh();
+    },
+    onError: (e) => setErrFactura(apiErrorMessage(e, 'No se pudo guardar. Revisa que el folio fiscal sea un UUID válido.')),
   });
 
   async function anular(paymentId: string) {
@@ -198,13 +215,32 @@ export function PagosPanel({
                       </a>
                     )}
                     {!p.anuladoAt && <ReciboWhatsApp cliente={cliente} publicToken={publicToken} pago={p} />}
+                    {/* El número de factura (17-dic-2026), del espejo del PAC. Mientras
+                        no se conoce (recién sellada a mano, o antes de la revisión)
+                        dice "Facturado" como antes. */}
                     {p.facturadoAt && (
                       <span
-                        className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700"
+                        className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${
+                          p.facturaCancelada ? 'bg-wine/10 text-wine' : 'bg-emerald-50 text-emerald-700'
+                        }`}
                         title={p.facturaUuid ? `Folio fiscal ${p.facturaUuid}` : 'Sin folio fiscal capturado'}
                       >
-                        <ReceiptText size={12} /> Facturado
+                        <ReceiptText size={12} /> {p.facturaNumero ? `Factura ${p.facturaNumero}` : 'Facturado'}
+                        {p.facturaCancelada && ' · cancelada'}
                       </span>
+                    )}
+                    {isAdmin && !readOnly && !p.anuladoAt && p.facturadoAt && !p.facturaUuid && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPagoSinUuid(p);
+                          setUuidFactura('');
+                          setErrFactura('');
+                        }}
+                        className="text-xs font-medium text-gold hover:underline"
+                      >
+                        Capturar folio fiscal
+                      </button>
                     )}
                     {p.facturaUuid && (
                       <a
@@ -407,6 +443,40 @@ export function PagosPanel({
                 disabled={marcarFacturado.isPending}
               >
                 {marcarFacturado.isPending ? 'Sellando…' : 'Marcar facturado'}
+              </Button>
+            </div>
+          </Card>
+        </div>
+      )}
+
+      {/* Capturar el UUID de un pago ya sellado sin él */}
+      {pagoSinUuid && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-ink/40 px-4" role="dialog" aria-modal="true">
+          <Card className="w-full max-w-md space-y-4 p-6">
+            <h2 className="font-display text-xl text-ink">Capturar folio fiscal</h2>
+            <p className="text-sm text-charcoal">
+              Pago <strong>{formatFolio(pagoSinUuid.folio, pagoSinUuid.folioLetra)}</strong> de{' '}
+              <strong>{formatMXN(pagoSinUuid.monto)}</strong> del {formatEventDate(pagoSinUuid.fecha)}, sellado como facturado sin
+              su UUID.
+            </p>
+            <Field label="Folio fiscal (UUID)" hint="Con él, el número de factura aparece cuando se revise el PAC.">
+              <TextInput
+                value={uuidFactura}
+                onChange={(e) => setUuidFactura(e.target.value)}
+                placeholder="11111111-2222-3333-4444-555555555555"
+              />
+            </Field>
+            {errFactura && <p className="text-sm text-wine">{errFactura}</p>}
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" onClick={() => setPagoSinUuid(null)} disabled={capturarUuid.isPending}>
+                Cancelar
+              </Button>
+              <Button
+                variant="gold"
+                onClick={() => capturarUuid.mutate({ paymentId: pagoSinUuid.id, uuid: uuidFactura })}
+                disabled={capturarUuid.isPending || !uuidFactura.trim()}
+              >
+                {capturarUuid.isPending ? 'Guardando…' : 'Guardar'}
               </Button>
             </div>
           </Card>
