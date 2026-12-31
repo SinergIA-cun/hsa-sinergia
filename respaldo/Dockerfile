@@ -1,6 +1,7 @@
 # Respaldo semanal de la base, cifrado y guardado FUERA del servidor.
-# La versión mayor debe ser igual o más nueva que la del Postgres que respalda.
-FROM postgres:16-alpine
+# Producción corre Postgres 17 (el compose dice 16). La versión de aquí debe ser
+# igual o más nueva que la del servidor: si no, pg_dump se niega.
+FROM postgres:17-alpine
 RUN apk add --no-cache curl jq openssl
 COPY respaldar.sh vigilar.sh llave-publica.pem /respaldo/
 RUN chmod 755 /respaldo/*.sh && chmod 644 /respaldo/llave-publica.pem
